@@ -1,9 +1,12 @@
+from base64 import b64decode
 from concurrent.futures import ThreadPoolExecutor
+import json
 
 from sqlalchemy import select
 
-from app import models
+from app import models, seed
 from app.db import SessionLocal
+from tests.conftest import login
 
 
 def pid(name):
@@ -14,6 +17,44 @@ def pid(name):
 def order_body(items, **kw):
     return {"items": items, "mode": "delivery", "location": "MASBATE CITY", "receiver_name": "Test Cust",
             "phone": "09171234567", **kw}
+
+
+def test_product_photo_lifecycle(client, admin, customer, monkeypatch, tmp_path):
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "proofs_dir", str(tmp_path))
+    data = {"name": "Photographed ice", "category": "Ice Tube", "price": "10"}
+    png = b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==")
+
+    def upload(method, path, headers, content=png):
+        return client.request(method, path, headers=headers, data={"fields": json.dumps(data)},
+                              files={"image": ("ice.png", content, "image/png")})
+
+    assert upload("POST", "/api/products/with-image", customer).status_code == 403
+    assert upload("POST", "/api/products/with-image", admin, b"RIFF0000WAVE").status_code == 415
+    assert not any(p["name"] == data["name"] for p in client.get("/api/products").json())
+    created = upload("POST", "/api/products/with-image", admin)
+    assert created.status_code == 201, created.text
+    product = created.json()
+    original_url = product["image_url"]
+    image = client.get(original_url)
+    assert image.content == png and image.headers["content-type"] == "image/png"
+    product_path = f"/api/products/{product['id']}"
+    assert client.put(product_path, headers=admin, json=data).json()["image_url"] == original_url
+    assert upload("PUT", product_path + "/with-image", admin, b"%PDF-1.7").status_code == 415
+    assert client.get(original_url).status_code == 200
+
+    replaced = upload("PUT", product_path + "/with-image", admin)
+    assert replaced.status_code == 200, replaced.text
+    replacement = replaced.json()["image_url"]
+    assert replacement != original_url and client.get(original_url).status_code == 404
+    assert client.get(replacement).content == png
+    assert client.put(product_path, headers=admin, json={**data, "image_url": ""}).json()["image_url"] == ""
+    assert client.get(replacement).status_code == 404
+
+    final_image = upload("PUT", product_path + "/with-image", admin).json()["image_url"]
+    assert client.delete(product_path, headers=admin).status_code == 204
+    assert client.get(final_image).status_code == 404
 
 
 def test_phone_normalised(client, customer):
@@ -261,3 +302,99 @@ def test_proof_rejects_bad_files(client, customer):
     assert bad.status_code == 415
     good = client.post(f"/api/orders/{oid}/proof", files={"file": ("x.png", b"\x89PNG\r\n" + b"0" * 20)}, headers=customer)
     assert good.status_code == 204
+
+
+def test_team_password_change(client, customer, admin):
+    rid, rh = make_rider(client, admin)
+    put = lambda uid, headers, pw="NewPassword456": client.put(
+        f"/api/admin/users/{uid}/password", json={"password": pw}, headers=headers)
+    assert put(rid, customer).status_code == 403
+    assert put(rid, rh).status_code == 403
+    assert put(rid, admin, "short").status_code == 422
+    customer_id = client.get("/api/auth/me", headers=customer).json()["id"]
+    assert put(999999, admin).status_code == 404
+    assert put(customer_id, admin).status_code == 204
+    login(client, "t@example.com", "NewPassword456")
+
+    assert put(rid, admin).status_code == 204
+    old = client.post("/api/auth/login", json={"email": "r@example.com", "password": "Password123"})
+    assert old.status_code == 401
+    login(client, "r@example.com", "NewPassword456")
+    assert "NewPassword456" not in client.get("/api/admin/activity", headers=admin).text
+
+    client.post("/api/admin/team", headers=admin, json={
+        "name": "Owner One", "email": "own@example.com", "password": "Password123", "role": "owner"})
+    owner = login(client, "own@example.com", "Password123")
+    admin_id = client.get("/api/auth/me", headers=admin).json()["id"]
+    assert put(admin_id, owner).status_code == 403
+
+
+def test_staff_make_order(client, customer, admin):
+    cid = client.get("/api/auth/me", headers=customer).json()["id"]
+    make = lambda headers, **kw: client.post(
+        "/api/admin/orders", headers=headers, json=order_body([{"product_id": pid("Ice Tube"), "qty": 10}], **kw))
+    assert make(customer).status_code == 403
+    _, rider = make_rider(client, admin)
+    assert make(rider).status_code == 403
+
+    linked = make(admin, customer_id=cid)
+    assert linked.status_code == 201, linked.text
+    assert [o["id"] for o in client.get("/api/orders/mine", headers=customer).json()] == [linked.json()["id"]]
+
+    walk_in = make(admin)
+    assert walk_in.status_code == 201 and walk_in.json()["status"] == "Order Placed"
+    assert len(client.get("/api/orders/mine", headers=customer).json()) == 1
+    admin_id = client.get("/api/auth/me", headers=admin).json()["id"]
+    assert make(admin, customer_id=admin_id).status_code == 400
+    assert f"Made order #{walk_in.json()['id']}" in client.get("/api/admin/activity", headers=admin).text
+
+
+def test_staff_make_order_assigns_rider_atomically(client, admin):
+    rider_id, rider = make_rider(client, admin)
+    product_id = pid("Ice Tube")
+    body = order_body([{"product_id": product_id, "qty": 10}])
+
+    def make(**overrides):
+        return client.post("/api/admin/orders", headers=admin, json={**body, **overrides})
+
+    stock = next(p["stock"] for p in client.get("/api/products").json() if p["id"] == product_id)
+    admin_id = client.get("/api/auth/me", headers=admin).json()["id"]
+    assert make(rider_id=admin_id).status_code == 400
+    assert make(rider_id=rider_id, mode="pickup").status_code == 400
+    assert client.get("/api/orders", headers=admin).json() == []
+    assert next(p["stock"] for p in client.get("/api/products").json() if p["id"] == product_id) == stock
+
+    created = make(rider_id=rider_id)
+    assert created.status_code == 201, created.text
+    order = created.json()
+    assert (order["status"], order["rider_id"], order["rider_name"]) == ("Order Placed", rider_id, "Rider One")
+    assert client.get("/api/rider/orders", headers=rider).json() == []
+    advance(client, admin, order["id"], "Order Confirmed")
+    assert [o["id"] for o in client.get("/api/rider/orders", headers=rider).json()] == [order["id"]]
+
+
+def test_admin_edits_account(client, customer, admin):
+    cid = client.get("/api/auth/me", headers=customer).json()["id"]
+    edit = lambda uid, headers, **body: client.patch(f"/api/admin/users/{uid}", json=body, headers=headers)
+    assert edit(cid, customer, name="Hacker").status_code == 403
+
+    ok = edit(cid, admin, name="New Name", email="New@Example.com", phone="+63 917 000 1111")
+    assert ok.status_code == 200, ok.text
+    assert (ok.json()["name"], ok.json()["email"], ok.json()["phone"]) == ("New Name", "new@example.com", "09170001111")
+    login(client, "new@example.com", "Password123")
+    assert edit(cid, admin, phone="").json()["phone"] == ""
+    assert edit(cid, admin, phone="12345").status_code == 422
+    assert edit(cid, admin, email="not-an-email").status_code == 422
+    assert edit(cid, admin, email="admin@frostpoint.ph").status_code == 409
+    # Self-service profile updates cannot change the email.
+    client.patch("/api/auth/me", json={"email": "mine@example.com"}, headers=customer)
+    assert client.get("/api/auth/me", headers=customer).json()["email"] == "new@example.com"
+
+
+def test_renaming_seed_admin_does_not_recreate_it(client, admin):
+    admin_id = client.get("/api/auth/me", headers=admin).json()["id"]
+    r = client.patch(f"/api/admin/users/{admin_id}", json={"email": "boss@example.com"}, headers=admin)
+    assert r.status_code == 200, r.text
+    seed.run()
+    old = client.post("/api/auth/login", json={"email": "admin@frostpoint.ph", "password": "Frostpoint123!"})
+    assert old.status_code == 401

@@ -15,22 +15,26 @@ const ICONS: Record<string, typeof Cube> = {
   "Purified Water": Drop,
 };
 
-export function ProductArt({ category, badge, compact }: { category: string; badge?: string; compact?: boolean }) {
+export function ProductArt({ category, badge, compact, imageUrl, label }: { category: string; badge?: string; compact?: boolean; imageUrl?: string; label?: string }) {
   const Icon = ICONS[category] ?? Snowflake;
   const photo = PHOTOS[category];
+  const [failedImage, setFailedImage] = useState("");
   const [failedPhoto, setFailedPhoto] = useState("");
-  const showPhoto = photo && failedPhoto !== photo;
+  const custom = imageUrl && failedImage !== imageUrl ? imageUrl : undefined;
+  const fallback = photo && failedPhoto !== photo ? photo : undefined;
+  const src = custom ?? (fallback ? `/products/${fallback}-${compact ? 256 : 960}.webp` : undefined);
   return (
-    <div className={`product-art${compact ? " compact" : ""}`} role="img" aria-label={category}>
-      {showPhoto ? <img
+    <div className={`product-art${compact ? " compact" : ""}`} role="img" aria-label={label ?? category}>
+      {src ? <img
+        key={src}
         className="product-photo"
-        src={`/products/${photo}-${compact ? 256 : 960}.webp`}
-        srcSet={`/products/${photo}-256.webp 256w, /products/${photo}-960.webp 960w`}
-        sizes={compact ? "100px" : "(max-width: 720px) calc(100vw - 64px), 640px"}
+        src={src}
+        srcSet={!custom && fallback ? `/products/${fallback}-256.webp 256w, /products/${fallback}-960.webp 960w` : undefined}
+        sizes={!custom && fallback ? (compact ? "100px" : "(max-width: 720px) calc(100vw - 64px), 640px") : undefined}
         alt=""
         loading={compact ? "lazy" : "eager"}
         decoding="async"
-        onError={() => setFailedPhoto(photo)}
+        onError={() => custom ? setFailedImage(custom) : setFailedPhoto(fallback ?? "")}
       /> : <Icon size={compact ? 32 : 56} weight="duotone" aria-hidden="true" />}
       {badge && !compact && <span className="badge" style={{ position: "absolute", top: 8, left: 8 }}>{badge}</span>}
     </div>

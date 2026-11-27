@@ -1,6 +1,9 @@
 export const peso = (n: number | string) =>
   "₱" + Number(n).toLocaleString("en-PH", { minimumFractionDigits: Number(n) % 1 ? 2 : 0, maximumFractionDigits: 2 });
 
+export const pesoFixed = (amount: number | string) =>
+  "₱" + Number(amount).toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
 const TZ = "Asia/Manila";
 export const fmtDate = (iso?: string | null) =>
   iso ? new Date(iso).toLocaleDateString("en-PH", { timeZone: TZ, month: "short", day: "numeric", year: "numeric" }) : "—";

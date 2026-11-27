@@ -13,7 +13,7 @@ from .. import models, schemas
 from ..db import get_db
 from ..deps import owner_up, staff_up
 from ..security import hash_password
-from ..services.core import log
+from ..services.core import log, order_out, place_order
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 MNL = ZoneInfo("Asia/Manila")
@@ -175,6 +175,21 @@ def export_xlsx(period: str, user=Depends(staff_up), db: Session = Depends(get_d
                              headers={"Content-Disposition": f'attachment; filename="frostpoint-{period}.xlsx"'})
 
 
+# ---------- orders ----------
+@router.post("/orders", response_model=schemas.OrderOut, status_code=201)
+def make_order(data: schemas.StaffOrderIn, user=Depends(staff_up), db: Session = Depends(get_db)):
+    owner = user
+    if data.customer_id is not None:
+        owner = db.get(models.Account, data.customer_id)
+        if not owner or owner.role != "customer" or not owner.is_active:
+            raise HTTPException(400, "Choose an active customer")
+    o = place_order(db, owner, data, by=user, rider_id=data.rider_id)
+    log(db, user, "Added", "order", f"Made order #{o.id} for {o.receiver_name}",
+        {"after": {"total": str(o.total), "customer_id": data.customer_id}})
+    db.commit()
+    return order_out(o)
+
+
 # ---------- users ----------
 @router.get("/customers")
 def customers(user=Depends(staff_up), db: Session = Depends(get_db)):
@@ -209,7 +224,7 @@ def add_member(data: schemas.TeamMemberIn, user=Depends(owner_up), db: Session =
 
 
 @router.patch("/users/{uid}", response_model=schemas.AccountOut)
-def edit_user(uid: int, data: schemas.AccountUpdate, user=Depends(owner_up), db: Session = Depends(get_db)):
+def edit_user(uid: int, data: schemas.AccountEdit, user=Depends(owner_up), db: Session = Depends(get_db)):
     a = db.get(models.Account, uid)
     if not a:
         raise HTTPException(404, "User not found")
@@ -219,13 +234,32 @@ def edit_user(uid: int, data: schemas.AccountUpdate, user=Depends(owner_up), db:
         raise HTTPException(400, "Invalid role")
     if (data.role == "admin" or a.role == "admin") and user.role != "admin":
         raise HTTPException(403, "Only an admin can change admin roles")
-    before = {"name": a.name, "phone": a.phone, "role": a.role, "is_active": a.is_active}
-    for k, v in data.model_dump(exclude_none=True).items():
-        setattr(a, k, schemas.normalize_phone(v) if k == "phone" else v)
+    changes = data.model_dump(exclude_none=True)
+    if "email" in changes:
+        changes["email"] = changes["email"].lower()
+        if db.scalar(select(models.Account.id).where(models.Account.email == changes["email"], models.Account.id != a.id)):
+            raise HTTPException(409, "Email already in use")
+    fields = ("name", "email", "phone", "role", "is_active")
+    before = {k: getattr(a, k) for k in fields}
+    for k, v in changes.items():
+        setattr(a, k, v)
     log(db, user, "Edited", "user", f"Edited user {a.name}",
-        {"before": before, "after": {"name": a.name, "phone": a.phone, "role": a.role, "is_active": a.is_active}})
+        {"before": before, "after": {k: getattr(a, k) for k in fields}})
     db.commit()
     return a
+
+
+@router.put("/users/{uid}/password", status_code=204)
+def set_password(uid: int, data: schemas.PasswordSet, user=Depends(owner_up), db: Session = Depends(get_db)):
+    a = db.get(models.Account, uid)
+    if not a:
+        raise HTTPException(404, "User not found")
+    if a.role == "admin" and user.role != "admin":
+        raise HTTPException(403, "Only an admin can change an admin password")
+    a.password_hash = hash_password(data.password)
+    # Never put the password or its hash in the activity log.
+    log(db, user, "Edited", "user", f"Changed password for {a.name}")
+    db.commit()
 
 
 @router.delete("/users/{uid}", status_code=204)

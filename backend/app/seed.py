@@ -35,7 +35,10 @@ def run():
                         db.add(models.FixedDeliveryRate(location=loc, category=cat, fee=Decimal("12")))
                 else:
                     db.add(models.IceBlockRate(location=loc, flat_fee=Decimal(FLAT[loc])))
-        if not db.scalar(select(models.Account).where(models.Account.email == settings.seed_admin_email)):
+        # Only bootstrap when there is no admin at all, so renaming the admin's email
+        # does not bring back a second one with the seed password.
+        if not db.scalar(select(models.Account.id).where(
+                (models.Account.role == "admin") | (models.Account.email == settings.seed_admin_email)).limit(1)):
             db.add(models.Account(email=settings.seed_admin_email, name="Frostpoint Admin", role="admin",
                                   password_hash=hash_password(settings.seed_admin_password)))
         db.commit()

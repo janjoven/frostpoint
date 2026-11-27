@@ -39,7 +39,7 @@ export function Field({ label, error, help, children }: { label: string; error?:
   );
 }
 
-export function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+export function Modal({ title, onClose, children, className }: { title: string; onClose: () => void; children: ReactNode; className?: string }) {
   const ref = useRef<HTMLDivElement>(null);
   const titleId = useId();
   useEffect(() => {
@@ -67,7 +67,7 @@ export function Modal({ title, onClose, children }: { title: string; onClose: ()
   }, [onClose]);
   return (
     <div className="scrim" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="dialog" role="dialog" aria-modal="true" aria-labelledby={titleId} ref={ref}>
+      <div className={className ? `dialog ${className}` : "dialog"} role="dialog" aria-modal="true" aria-labelledby={titleId} ref={ref}>
         <div className="row spread nowrap" style={{ marginBottom: 12 }}>
           <h2 id={titleId}>{title}</h2>
           <button className="btn ghost icon" onClick={onClose} aria-label="Close dialog"><X size={20} aria-hidden="true" /></button>
@@ -177,7 +177,7 @@ export function ErrorState({ error, retry }: { error: unknown; retry?: () => voi
       <XCircle size={32} aria-hidden="true" />
       <strong style={{ color: "var(--text)" }}>Couldn't load this</strong>
       <span>{(error as Error)?.message ?? "Something went wrong."}</span>
-      {retry && <button className="btn" onClick={retry}>Try again</button>}
+      {retry && <button type="button" className="btn" onClick={retry}>Try again</button>}
     </div>
   );
 }

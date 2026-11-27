@@ -73,11 +73,26 @@ class AccountUpdate(BaseModel):
     role: str | None = None
 
 
+class AccountEdit(AccountUpdate):
+    """What an owner or admin may change on someone's account. Self-service uses AccountUpdate (no email)."""
+    name: str | None = Field(default=None, min_length=2, max_length=120)
+    email: EmailStr | None = None
+
+    @field_validator("phone")
+    @classmethod
+    def _phone(cls, v: str | None) -> str | None:
+        return normalize_phone(v) if v else v  # "" clears the number
+
+
 class TeamMemberIn(BaseModel):
     name: str
     email: EmailStr
     password: str = Field(min_length=8)
     role: str = "staff"
+
+
+class PasswordSet(BaseModel):
+    password: str = Field(min_length=8, max_length=128)
 
 
 class ProductIn(BaseModel):
@@ -179,6 +194,11 @@ class OrderIn(QuoteIn):
     def _pin(self):
         check_pin(self.dest_lat, self.dest_lng)
         return self
+
+
+class StaffOrderIn(OrderIn):
+    customer_id: int | None = None  # None: walk-in or phone order, kept under the staff member
+    rider_id: int | None = None
 
 
 class OrderItemOut(ORM):

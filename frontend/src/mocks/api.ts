@@ -127,8 +127,38 @@ function report(period = "monthly") {
   return { revenue, orders: orders.length, average: orders.length ? revenue / orders.length : 0, delivery_fees: sum(orders, "delivery_fee"), products, series };
 }
 
+async function saveMockProductImage(path: string, method: string | undefined, form: FormData) {
+  const user = mockUser();
+  if (!user) fail("Choose a demo role or sign in", 401);
+  if (!["admin", "owner", "staff"].includes(user.role)) fail("Staff access required", 403);
+  const fields = form.get("fields");
+  const image = form.get("image");
+  if (typeof fields !== "string" || !(image instanceof Blob) || !["image/jpeg", "image/png", "image/webp"].includes(image.type)) {
+    fail("Choose a JPG, PNG or WebP image");
+  }
+  if (image.size > 5 * 1024 * 1024) fail("File too large (max 5 MB)", 413);
+
+  const imageUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(new Error("Could not read the image"));
+    reader.readAsDataURL(image);
+  });
+  const previous = structuredClone(db.products);
+  const result = handle(path, { method, body: { ...JSON.parse(fields), image_url: imageUrl } });
+  try {
+    localStorage.setItem(KEY, JSON.stringify(db));
+  } catch {
+    db.products = previous;
+    fail("Demo storage is full or unavailable. Try a smaller image or remove an old product image.", 507);
+  }
+  return structuredClone(result);
+}
+
 // All requests terminate here in mock mode; unknown routes never reach the real API.
 export async function mockRequest(path: string, opts: { method?: string; body?: unknown; form?: FormData } = {}): Promise<any> {
+  const productImage = /^\/products(?:\/\d+)?\/with-image$/.test(path);
+  if (productImage && opts.form) return saveMockProductImage(path.slice(0, -"/with-image".length), opts.method, opts.form);
   const result = handle(path, opts);
   save();
   // Clone like a JSON response so editing a fixture cannot silently mutate query caches.
@@ -158,15 +188,19 @@ function handle(path: string, opts: { method?: string; body?: unknown; form?: Fo
   if (!user) fail("Choose a demo role or sign in", 401);
   if (p === "/settings") { if (method === "PUT") Object.assign(db.settings, b); return db.settings; }
   if (p === "/quote") return quote(b);
-  if (p === "/orders" && method === "POST") {
+  if ((p === "/orders" || p === "/admin/orders") && method === "POST") {
+    const riderId = p === "/admin/orders" ? b.rider_id : null;
+    const rider = riderId == null ? undefined : db.users.find((u) => u.id === riderId && u.role === "rider" && u.is_active);
+    if (riderId != null && !rider) fail("Choose an active rider");
+    if (rider && b.mode !== "delivery") fail("Pickup orders do not need a rider");
     const priced = quote(b);
-    const order: MockOrder = { ...db.orders[0], ...b, ...priced, notes: b.notes ?? "", id: nextId(db.orders), customer_id: user.id, customer_name: user.name, status: statuses[0], created_at: iso(), payment_status: b.payment_method === "COD" ? "cod_due" : "unpaid", has_proof: false, has_delivery_proof: false, rider_id: null, rider_name: "", rider_accepted_at: null, cancel_reason: "", events: [{ status: statuses[0], at: iso() }] };
+    const order: MockOrder = { ...db.orders[0], ...b, ...priced, notes: b.notes ?? "", id: nextId(db.orders), customer_id: b.customer_id ?? user.id, customer_name: db.users.find((u) => u.id === (b.customer_id ?? user.id))?.name ?? user.name, status: statuses[0], created_at: iso(), payment_status: b.payment_method === "COD" ? "cod_due" : "unpaid", has_proof: false, has_delivery_proof: false, rider_id: rider?.id ?? null, rider_name: rider?.name ?? "", rider_accepted_at: null, cancel_reason: "", events: [{ status: statuses[0], at: iso() }] };
     priced.items.forEach((i: Row) => { db.products.find((p) => p.id === i.product_id)!.stock -= i.qty; });
     db.orders.unshift(order); return order;
   }
   if (p === "/orders") return db.orders;
   if (p === "/orders/mine") return db.orders.filter((o) => o.customer_id === user.id);
-  if (p === "/riders") return db.users.filter((u) => u.role === "rider");
+  if (p === "/riders") return db.users.filter((u) => u.role === "rider" && u.is_active);
   if (p === "/rider/location") return { ok: true };
   if (p === "/rider/orders") return db.orders.filter((o) => o.rider_id === user.id && o.status !== "Cancelled").map((o) => ({ ...o, accepted_at: o.rider_accepted_at, cash_to_collect: o.payment_method === "COD" && o.payment_status !== "paid" ? o.total : "0" }));
   const orderMatch = p.match(/^\/(?:rider\/)?orders\/(\d+)(?:\/(.+))?$/);
@@ -199,6 +233,7 @@ function handle(path: string, opts: { method?: string; body?: unknown; form?: Fo
   }
   if (p === "/admin/customers") return db.users.filter((u) => u.role === "customer").map((u) => { const orders = db.orders.filter((o) => o.customer_id === u.id); return { ...u, orders: orders.length, spent: sum(orders, "total") }; });
   if (p === "/admin/team" && method === "GET") return db.users.filter((u) => u.role !== "customer");
+  if (/^\/admin\/users\/\d+\/password$/.test(p) && method === "PUT") return; // mock mode keeps no passwords
   if (p === "/admin/activity") return db.activity.filter((a) => (!q.get("action") || a.action === q.get("action")) && (!q.get("q") || `${a.description} ${a.user_name}`.toLowerCase().includes(q.get("q")!.toLowerCase())) && (!q.get("since") || a.created_at >= q.get("since")!) && (!q.get("until") || a.created_at <= q.get("until")!));
   if (p === "/support/mine/unread") return { unread: 1 };
   if (p === "/support/threads") return db.users.filter((u) => u.role === "customer" && u.name.toLowerCase().includes((q.get("q") ?? "").toLowerCase())).map((u) => { const messages = db.messages.filter((m) => m.customer_id === u.id); return { id: u.id, customer_name: u.name, last_message: messages.at(-1)?.body ?? "", updated_at: messages.at(-1)?.created_at ?? iso(), unread: messages.filter((m) => m.sender === "customer").length }; });

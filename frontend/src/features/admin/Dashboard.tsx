@@ -5,10 +5,13 @@ import { Link } from "react-router-dom";
 import { Area, AreaChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Empty, ErrorState, Skeleton } from "../../components/ui";
 import { api } from "../../lib/api";
-import { fmtDateTime, peso } from "../../lib/format";
+import { filterAdminOrders } from "../../lib/adminOrderList";
+import { fmtDate, fmtDateTime, peso } from "../../lib/format";
 import { useAuth } from "../../store";
 import { Order, OrderDetail, StatusSelect } from "./OrderParts";
 
+const REFRESH_INTERVAL = 30_000;
+const ORDER_AGE = new Intl.RelativeTimeFormat("en-PH", { numeric: "always" });
 const TIP = { background: "var(--surface-solid)", border: "1px solid var(--border)", borderRadius: 12 };
 const STATUS_COLOR: Record<string, string> = {
   "Order Placed": "#38bdf8", "Order Confirmed": "var(--primary)", Preparing: "var(--warning)", "Out for Delivery": "#8b5cf6", "Delivered Successfully": "var(--success)", Cancelled: "var(--danger)",
@@ -17,6 +20,14 @@ const STATUS_COLOR: Record<string, string> = {
 function greeting() {
   const h = Number(new Date().toLocaleString("en-PH", { hour: "numeric", hour12: false, timeZone: "Asia/Manila" }));
   return h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
+}
+
+function orderAge(placedAt: string) {
+  const minutes = Math.max(0, Math.floor((Date.now() - Date.parse(placedAt)) / 60_000));
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return ORDER_AGE.format(-minutes, "minute");
+  if (minutes < 1440) return ORDER_AGE.format(-Math.floor(minutes / 60), "hour");
+  return ORDER_AGE.format(-Math.floor(minutes / 1440), "day");
 }
 
 function Delta({ pct }: { pct: number | null | undefined }) {
@@ -42,11 +53,15 @@ function Kpi({ label, value, icon, tone, sub }: { label: string; value?: ReactNo
 
 export default function Dashboard() {
   const me = useAuth((s) => s.user)!;
-  const stats = useQuery({ queryKey: ["stats"], queryFn: () => api("/admin/stats"), refetchInterval: 30_000 });
-  const orders = useQuery({ queryKey: ["orders", "latest"], queryFn: () => api<Order[]>("/orders") });
+  const stats = useQuery({ queryKey: ["stats"], queryFn: () => api("/admin/stats"), refetchInterval: REFRESH_INTERVAL });
+  const orders = useQuery({ queryKey: ["orders", "latest"], queryFn: () => api<Order[]>("/orders"), refetchInterval: REFRESH_INTERVAL });
   const [open, setOpen] = useState<Order | null>(null);
   const [range, setRange] = useState(14);
   const s = stats.data;
+  const pendingCount = s?.orders_pending ?? 0;
+  const oldestPending = pendingCount > 0 && orders.data
+    ? filterAdminOrders(orders.data, "Pending", "", "oldest")[0]
+    : undefined;
 
   if (stats.isError) return <ErrorState error={stats.error} retry={() => stats.refetch()} />;
 
@@ -76,9 +91,32 @@ export default function Dashboard() {
         </div>
       </header>
 
-      <section className="dashboard-attention" aria-label="Dashboard tasks">
-        {alerts.length ? <div className="dashboard-alerts">{alerts.map((a) => <Link key={a.text} to={a.to} className={`dashboard-alert tone-${a.tone}`} title={a.hint}><span className="dashboard-alert-icon">{a.icon}</span><span className="dashboard-alert-copy"><strong>{a.text}</strong></span><CaretRight size={16} aria-hidden="true" /></Link>)}</div> : s ? <div className="dashboard-caught-up"><CheckCircle size={20} aria-hidden="true" /> All caught up. Nothing needs your attention right now.</div> : <Skeleton h={48} />}
-      </section>
+      {pendingCount > 0 && (
+        <section className="dashboard-order-reminder" aria-labelledby="dashboard-order-reminder-title" data-ui-id="pending-orders-reminder">
+          <span className="dashboard-reminder-icon" aria-hidden="true"><Bell size={18} weight="bold" /></span>
+          <div className="dashboard-reminder-copy">
+            <div className="dashboard-reminder-heading">
+              <h2 id="dashboard-order-reminder-title">Order reminder</h2>
+              <p className="dashboard-reminder-total" role="status"><span className="num">{pendingCount}</span> pending {pendingCount === 1 ? "order" : "orders"}</p>
+            </div>
+            {oldestPending && (
+              <p className="dashboard-reminder-overview">
+                Oldest pending order <span className="num">#{oldestPending.id}</span>
+                {" · "}{oldestPending.receiver_name}{" · "}{oldestPending.status}
+                {" · Placed "}<time dateTime={oldestPending.created_at}>{fmtDate(oldestPending.created_at)}</time>
+                {" ("}{orderAge(oldestPending.created_at)}{")"}
+              </p>
+            )}
+          </div>
+          <Link to="/admin/orders?filter=pending" className="btn sm">View orders</Link>
+        </section>
+      )}
+
+      {(alerts.length > 0 || pendingCount === 0) && (
+        <section className="dashboard-attention" aria-label="Dashboard tasks">
+          {alerts.length ? <div className="dashboard-alerts">{alerts.map((a) => <Link key={a.text} to={a.to} className={`dashboard-alert tone-${a.tone}`} title={a.hint}><span className="dashboard-alert-icon">{a.icon}</span><span className="dashboard-alert-copy"><strong>{a.text}</strong></span><CaretRight size={16} aria-hidden="true" /></Link>)}</div> : s ? <div className="dashboard-caught-up"><CheckCircle size={20} aria-hidden="true" /> All caught up. Nothing needs your attention right now.</div> : <Skeleton h={48} />}
+        </section>
+      )}
 
       <div className="dashboard-kpis" role="group" aria-label="Business metrics">
         <Kpi tone="blue" label="Revenue today" icon={<CurrencyCircleDollar size={20} weight="duotone" />} value={s && peso(s.revenue_today)}
@@ -93,6 +131,25 @@ export default function Dashboard() {
           sub={s && <span className="muted">{s.low_stock ? "Restock soon" : "Inventory healthy"}</span>} />
         <Kpi tone="blue" label="Customers" icon={<Users size={20} weight="duotone" />} value={s?.customers} sub={<span className="muted">Registered accounts</span>} />
       </div>
+
+      <section className="card flush dashboard-latest" aria-labelledby="lo" data-ui-id="latest-orders">
+        <div className="dashboard-panel-heading dashboard-table-heading"><div><h2 id="lo">Latest orders</h2><p className="muted">Review recent orders and update their status.</p></div><Link to="/admin/orders" className="btn ghost sm">View all <CaretRight size={16} aria-hidden="true" /></Link></div>
+        {orders.isLoading ? <div style={{ padding: 16 }}><Skeleton h={120} /></div> : orders.isError ? <ErrorState error={orders.error} retry={() => orders.refetch()} /> : !orders.data?.length ? (
+          <Empty icon={<Receipt size={32} aria-hidden="true" />} title="No orders yet" hint="New orders will appear here." />
+        ) : (
+          <><div className="table-wrap dashboard-orders-table"><table>
+            <thead><tr><th>Order</th><th>Customer / items</th><th>Placed</th><th className="r">Total</th><th>Status</th><th><span className="sr-only">Details</span></th></tr></thead>
+            <tbody>{orders.data.slice(0, 6).map((o) => (
+              <tr key={o.id}>
+                <td className="num"><strong>#{o.id}</strong></td><td><strong className="dashboard-customer">{o.receiver_name}</strong><div className="muted dashboard-order-items">{o.items.map((i) => `${i.qty}× ${i.name}`).join(", ")}</div></td>
+                <td className="muted">{fmtDateTime(o.created_at)}</td>
+                <td className="r num"><strong>{peso(o.total)}</strong></td><td><StatusSelect o={o} /></td>
+                <td><button className="btn sm" onClick={() => setOpen(o)} aria-label={`View order ${o.id}`}>View</button></td>
+              </tr>))}
+            </tbody></table></div>
+            <div className="dashboard-orders-mobile">{orders.data.slice(0, 6).map((o) => <article className="dashboard-mobile-order" key={o.id}><div className="row spread"><strong>#{o.id}</strong><strong className="num">{peso(o.total)}</strong></div><div><strong className="dashboard-customer">{o.receiver_name}</strong><p className="muted dashboard-order-items">{o.items.map((i) => `${i.qty}× ${i.name}`).join(", ")}</p></div><small className="muted">{fmtDateTime(o.created_at)}</small><div className="row spread"><StatusSelect o={o} /><button className="btn sm" onClick={() => setOpen(o)} aria-label={`View order ${o.id}`}>View</button></div></article>)}</div></>
+        )}
+      </section>
 
       <div className="dashboard-charts">
         <section className="card dashboard-panel" aria-labelledby="rev" data-ui-id="revenue-overview">
@@ -147,24 +204,6 @@ export default function Dashboard() {
         </section>
       </div>
 
-      <section className="card flush dashboard-latest" aria-labelledby="lo" data-ui-id="latest-orders">
-        <div className="dashboard-panel-heading dashboard-table-heading"><div><h2 id="lo">Latest orders</h2><p className="muted">Review recent orders and update their status.</p></div><Link to="/admin/orders" className="btn ghost sm">View all <CaretRight size={16} aria-hidden="true" /></Link></div>
-        {orders.isLoading ? <div style={{ padding: 16 }}><Skeleton h={120} /></div> : orders.isError ? <ErrorState error={orders.error} retry={() => orders.refetch()} /> : !orders.data?.length ? (
-          <Empty icon={<Receipt size={32} aria-hidden="true" />} title="No orders yet" hint="New orders will appear here." />
-        ) : (
-          <><div className="table-wrap dashboard-orders-table"><table>
-            <thead><tr><th>Order</th><th>Customer / items</th><th>Placed</th><th className="r">Total</th><th>Status</th><th><span className="sr-only">Details</span></th></tr></thead>
-            <tbody>{orders.data.slice(0, 6).map((o) => (
-              <tr key={o.id}>
-                <td className="num"><strong>#{o.id}</strong></td><td><strong className="dashboard-customer">{o.receiver_name}</strong><div className="muted dashboard-order-items">{o.items.map((i) => `${i.qty}× ${i.name}`).join(", ")}</div></td>
-                <td className="muted">{fmtDateTime(o.created_at)}</td>
-                <td className="r num"><strong>{peso(o.total)}</strong></td><td><StatusSelect o={o} /></td>
-                <td><button className="btn sm" onClick={() => setOpen(o)} aria-label={`View order ${o.id}`}>View</button></td>
-              </tr>))}
-            </tbody></table></div>
-            <div className="dashboard-orders-mobile">{orders.data.slice(0, 6).map((o) => <article className="dashboard-mobile-order" key={o.id}><div className="row spread"><strong>#{o.id}</strong><strong className="num">{peso(o.total)}</strong></div><div><strong className="dashboard-customer">{o.receiver_name}</strong><p className="muted dashboard-order-items">{o.items.map((i) => `${i.qty}× ${i.name}`).join(", ")}</p></div><small className="muted">{fmtDateTime(o.created_at)}</small><div className="row spread"><StatusSelect o={o} /><button className="btn sm" onClick={() => setOpen(o)} aria-label={`View order ${o.id}`}>View</button></div></article>)}</div></>
-        )}
-      </section>
       <div className="dashboard-secondary">
         <section className="card dashboard-panel" aria-labelledby="top">
           <div className="dashboard-panel-heading"><div><h2 id="top">Top products</h2><p className="muted">Best sellers over the last 30 days.</p></div><Link to="/admin/reports" className="btn ghost sm">Reports <CaretRight size={16} aria-hidden="true" /></Link></div>

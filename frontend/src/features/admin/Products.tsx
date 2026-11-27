@@ -1,6 +1,6 @@
-import { Package, PencilSimple, Plus, Trash, Warehouse } from "@phosphor-icons/react";
+import { ImageSquare, Package, PencilSimple, Plus, Trash, Warehouse } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
-import { FormEvent, useState } from "react";
+import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { ProductArt } from "../../components/ProductArt";
 import { Button, Empty, ErrorState, Field, Modal, Skeleton } from "../../components/ui";
 import { api } from "../../lib/api";
@@ -11,18 +11,87 @@ import { Product, ask } from "../../store";
 const CATS = ["Ice Tube", "Crushed Ice", "Ice Block", "Purified Water"];
 const blank = { name: "", category: CATS[0], price: "10", uom: "kg", stock: 0, description: "", image_url: "", badge: "", min_order_qty: 1, low_stock_at: 20, is_active: true };
 
+const IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+const MAX_IMAGE_DIMENSION = 1200;
+
+async function prepareImage(file: File): Promise<Blob> {
+  const image = await createImageBitmap(file).catch(() => {
+    throw new Error("This image could not be opened. Choose a different JPG, PNG or WebP file.");
+  });
+  try {
+    const scale = Math.min(1, MAX_IMAGE_DIMENSION / Math.max(image.width, image.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(image.width * scale));
+    canvas.height = Math.max(1, Math.round(image.height * scale));
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("Could not prepare this image.");
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/webp", 0.86));
+    if (!blob || blob.size > MAX_IMAGE_BYTES) throw new Error("Could not prepare this image. Choose a smaller file.");
+    return blob;
+  } finally {
+    image.close();
+  }
+}
+
 function ProductForm({ p, onClose }: { p?: Product; onClose: () => void }) {
-  const save = useAct((b: object) => (p ? api(`/products/${p.id}`, { method: "PUT", body: b }) : api("/products", { body: b })), { invalidate: ["products"], success: p ? "Product saved" : "Product added" });
+  const d = p ?? blank;
+  const [image, setImage] = useState<File | null>(null);
+  const [preview, setPreview] = useState("");
+  const [removeImage, setRemoveImage] = useState(false);
+  const [imageError, setImageError] = useState("");
+  const fileInput = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!image) {
+      setPreview("");
+      return;
+    }
+    const url = URL.createObjectURL(image);
+    setPreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [image]);
+
+  const save = useAct(async (body: object) => {
+    const path = p ? `/products/${p.id}` : "/products";
+    const method = p ? "PUT" : "POST";
+    if (!image) return api(path, { method, body });
+    const photo = await prepareImage(image);
+    const form = new FormData();
+    form.append("fields", JSON.stringify(body));
+    form.append("image", photo, "product-image");
+    return api(`${path}/with-image`, { method, form });
+  }, { invalidate: ["products"], success: p ? "Product saved" : "Product added" });
+
+  function chooseImage(file?: File) {
+    if (!file) return;
+    if (!IMAGE_TYPES.includes(file.type) || file.size > MAX_IMAGE_BYTES) {
+      setImageError("Choose a JPG, PNG or WebP image up to 5 MB.");
+      return;
+    }
+    setImageError("");
+    setRemoveImage(false);
+    setImage(file);
+  }
+
+  function clearImage() {
+    setImage(null);
+    setRemoveImage(true);
+    setImageError("");
+    if (fileInput.current) fileInput.current.value = "";
+  }
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (imageError || save.isPending) return;
     const f = new FormData(e.currentTarget);
     save.mutate({
       name: f.get("name"), category: f.get("category"), price: String(f.get("price")), uom: f.get("uom"), stock: Number(f.get("stock")),
       description: f.get("description"), badge: f.get("badge"), min_order_qty: Number(f.get("min")), low_stock_at: Number(f.get("low")),
-      image_url: "", is_active: f.get("active") === "on",
+      ...(removeImage ? { image_url: "" } : {}), is_active: f.get("active") === "on",
     }, { onSuccess: onClose });
   }
-  const d = p ?? blank;
+  const currentImage = image ? preview : removeImage ? "" : d.image_url;
   return (
     <Modal title={p ? "Edit product" : "Add product"} onClose={onClose}>
       <form className="stack" onSubmit={submit}>
@@ -39,12 +108,31 @@ function ProductForm({ p, onClose }: { p?: Product; onClose: () => void }) {
           <div className="grow"><Field label="Min order qty">{(x) => <input {...x} className="input num" name="min" type="number" min="1" defaultValue={d.min_order_qty} inputMode="numeric" />}</Field></div>
           <div className="grow"><Field label="Low-stock alert at">{(x) => <input {...x} className="input num" name="low" type="number" min="0" defaultValue={d.low_stock_at} inputMode="numeric" />}</Field></div>
         </div>
+        <div className="admin-product-image">
+          {currentImage ? (
+            <div className="product-art"><img className="product-photo" src={currentImage} alt="Product image preview" /></div>
+          ) : (
+            <div className="product-art admin-product-image-empty">
+              <ImageSquare size={22} aria-hidden="true" />
+              <span>No image</span>
+            </div>
+          )}
+          <div className="admin-product-image-fields">
+            <Field label="Product image" help="JPG, PNG or WebP up to 5 MB." error={imageError}>{(props) => (
+              <input {...props} ref={fileInput} className="input admin-product-image-input" type="file" accept={IMAGE_TYPES.join(",")}
+                onChange={(event) => chooseImage(event.target.files?.[0])} disabled={save.isPending} />
+            )}</Field>
+            {(image || (!removeImage && d.image_url) || imageError) && (
+              <button type="button" className="btn sm" onClick={clearImage} disabled={save.isPending}>Remove image</button>
+            )}
+          </div>
+        </div>
         <Field label="Badge (optional)">{(x) => <input {...x} className="input" name="badge" defaultValue={d.badge} maxLength={40} />}</Field>
         <Field label="Description">{(x) => <textarea {...x} className="input" name="description" defaultValue={d.description} />}</Field>
         <label className="row"><input type="checkbox" name="active" defaultChecked={d.is_active} style={{ width: 22, height: 22 }} /> Visible in the store</label>
         <div className="row" style={{ justifyContent: "flex-end" }}>
           <button type="button" className="btn" onClick={onClose}>Cancel</button>
-          <Button className="primary" type="submit" loading={save.isPending}>Save</Button>
+          <Button className="primary" type="submit" loading={save.isPending} disabled={!!imageError}>Save</Button>
         </div>
       </form>
     </Modal>
@@ -54,6 +142,7 @@ function ProductForm({ p, onClose }: { p?: Product; onClose: () => void }) {
 export default function Products() {
   const q = useQuery({ queryKey: ["products", "all"], queryFn: () => api<Product[]>("/products?all=true") });
   const [edit, setEdit] = useState<Product | "new" | null>(null);
+  const closeProduct = useCallback(() => setEdit(null), []);
   const [lowOnly, setLowOnly] = useState(false);
   const [inv, setInv] = useState(false);
 
@@ -88,7 +177,7 @@ export default function Products() {
         <div className="grid cards">
           {list.map((p) => (
             <article className="card stack admin-product-card" key={p.id} style={{ gap: 12, opacity: p.is_active ? 1 : 0.7 }}>
-              <ProductArt category={p.category} badge={p.badge} />
+              <ProductArt category={p.category} badge={p.badge} imageUrl={p.image_url} label={p.name} />
               <div className="admin-product-heading">
                 <h3>{p.name}</h3>
                 <span className={`badge ${p.stock <= p.low_stock_at ? "warn" : "ok"}`}>{p.stock <= p.low_stock_at ? "Low stock" : "In stock"} · <span className="num">{p.stock}</span></span>
@@ -106,7 +195,7 @@ export default function Products() {
           ))}
         </div>
       )}
-      {edit && <ProductForm p={edit === "new" ? undefined : edit} onClose={() => setEdit(null)} />}
+      {edit && <ProductForm p={edit === "new" ? undefined : edit} onClose={closeProduct} />}
       {inv && (
         <Modal title="Inventory" onClose={() => setInv(false)}>
           <div className="pill-filters" role="group" aria-label="Inventory filter" style={{ marginBottom: 12 }}>
