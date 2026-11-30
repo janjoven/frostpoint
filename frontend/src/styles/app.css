@@ -159,9 +159,6 @@ td.r, th.r { text-align: right; }
 .auth-heading h1 { color: #102a55; font-size: clamp(2rem, 5vw, 3.5rem); letter-spacing: -.04em; }
 .auth-heading p { color: #496990; font-size: clamp(1rem, 2.3vw, 1.4rem); }
 .auth-heading strong { color: #284d79; font-weight: 600; }
-.auth-seg { display: flex; width: 100%; padding: 3px; border: 2px solid rgba(255,255,255,.94); border-radius: 999px; background: rgba(218, 237, 253, .82); box-shadow: 0 5px 14px rgba(42, 123, 190, .16); }
-.auth-seg button { display: inline-flex; flex: 1 1 50%; align-items: center; justify-content: center; gap: 12px; min-width: 0; min-height: 56px; padding: 8px 12px; border: 0; border-radius: 999px; background: transparent; color: #46668c; font-size: clamp(.95rem, 2vw, 1.2rem); font-weight: 500; cursor: pointer; transition: background var(--dur), color var(--dur), box-shadow var(--dur); }
-.auth-seg button[aria-pressed="true"] { background: linear-gradient(115deg, #08b8f4, #0562c1); color: #fff; box-shadow: 0 5px 12px rgba(0, 119, 213, .28), inset 0 1px 0 rgba(255,255,255,.5); }
 .auth-card .field { gap: 7px; }
 .auth-card .field > label { padding-left: 3px; color: #18345d; font-size: 1rem; font-weight: 600; }
 .auth-control { display: flex; align-items: center; gap: 12px; min-width: 0; min-height: 58px; padding: 0 16px; border: 1.5px solid #9ac8f8; border-radius: 22px; background: rgba(255,255,255,.38); color: #153762; box-shadow: 0 3px 7px rgba(76, 143, 209, .1), inset 0 1px 0 rgba(255,255,255,.85); transition: border-color var(--dur), box-shadow var(--dur); }
@@ -175,12 +172,12 @@ td.r, th.r { text-align: right; }
 .auth-eye:hover { background: #c3e4fb; }
 .auth-submit { min-height: 72px; border: 2px solid rgba(91, 222, 255, .95) !important; border-radius: 999px !important; background: linear-gradient(110deg, #08b9f4 0%, #0879d7 48%, #0754ad 100%) !important; box-shadow: 0 8px 16px rgba(0, 101, 190, .25), inset 0 1px 0 rgba(255,255,255,.55); font-size: clamp(1.1rem, 2.5vw, 1.55rem); font-weight: 700; }
 .auth-submit:hover { filter: brightness(1.07); }
-.auth-forgot-wrap { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 12px; width: 100%; margin-top: 0; text-align: center; }
-.auth-forgot-rule { height: 2px; background: linear-gradient(90deg, transparent, #b9dcfb); }
-.auth-forgot-rule:last-of-type { transform: scaleX(-1); }
-.auth-forgot { display: inline-flex; align-items: center; justify-content: center; gap: 9px; padding: 2px 0; border: 0; background: transparent; color: #075cb8; font: inherit; font-size: clamp(.9rem, 2vw, 1.1rem); font-weight: 600; text-transform: none; white-space: nowrap; cursor: pointer; }
-.auth-forgot:hover { text-decoration: underline; }
-.auth-forgot-wrap .help { grid-column: 1 / -1; justify-self: center; margin: 0; }
+.auth-footer-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; width: 100%; }
+.auth-forgot, .auth-register-link { display: inline-flex; align-items: center; gap: 8px; padding: 4px 0; border: 0; background: transparent; color: #075cb8; font: inherit; font-size: clamp(.88rem, 2vw, 1.05rem); font-weight: 600; white-space: nowrap; cursor: pointer; }
+.auth-register-link { margin-left: auto; }
+.auth-forgot:hover, .auth-register-link:hover { text-decoration: underline; }
+.auth-return-label { color: #496990; font-size: .9rem; }
+.auth-footer-actions .help { flex: 1 0 100%; margin: 0; }
 .auth-snowflake { position: absolute; z-index: 0; color: rgba(255,255,255,.78); line-height: 1; text-shadow: 0 2px 8px rgba(255,255,255,.42); user-select: none; }
 .auth-snowflake-one { top: 4%; left: 5%; font-size: clamp(2.5rem, 6vw, 5rem); transform: rotate(-14deg); }
 .auth-snowflake-two { top: 8%; right: 8%; font-size: clamp(2.25rem, 5vw, 4rem); transform: rotate(12deg); }
@@ -191,7 +188,6 @@ td.r, th.r { text-align: right; }
   .auth-brand .brand-logo { width: 94px; height: 94px; }
   .auth-brand .brand-wordmark { width: min(270px, 78vw); }
   .auth-card { gap: 14px; padding: 23px 19px; border-radius: 28px; }
-  .auth-seg button { min-height: 50px; gap: 7px; }
   .auth-control { min-height: 54px; border-radius: 18px; padding: 0 13px; }
   .auth-control .input { min-height: 50px; font-size: .95rem; }
   .auth-password-row { gap: 9px; }

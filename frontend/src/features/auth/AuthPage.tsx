@@ -54,14 +54,6 @@ export default function AuthPage() {
             <h1>{mode === "login" ? "Welcome back" : "Create your account"}</h1>
             <p>{mode === "login" ? <>Sign in to your <strong>Frostpoint</strong> account</> : "Join Frostpoint for fast, reliable ice delivery."}</p>
           </div>
-          <div className="auth-seg" role="group" aria-label="Sign in or register">
-            <button type="button" aria-pressed={mode === "login"} onClick={() => { setMode("login"); setErr(""); setFe({}); setResetNotice(false); }}>
-              <UserCircle size={23} weight="fill" aria-hidden="true" /> Sign in
-            </button>
-            <button type="button" aria-pressed={mode === "register"} onClick={() => { setMode("register"); setErr(""); setFe({}); setResetNotice(false); }}>
-              <PencilSimple size={23} aria-hidden="true" /> Register
-            </button>
-          </div>
           {mode === "register" && (
             <Field label="Full name" error={fe.name}>{(p) => <div className="auth-control"><UserCircle size={22} aria-hidden="true" /><input {...p} className="input" name="name" placeholder="Enter your full name..." autoComplete="name" required /></div>}</Field>
           )}
@@ -84,14 +76,20 @@ export default function AuthPage() {
           </Field>
           {err && <div className="err" role="alert">{err}</div>}
           <Button className="primary auth-submit" type="submit" loading={busy}><SignIn size={24} weight="bold" aria-hidden="true" />{mode === "login" ? "Sign in" : "Create account"}</Button>
-          {mode === "login" && (
-            <div className="auth-forgot-wrap">
-              <span className="auth-forgot-rule" aria-hidden="true" />
-              <button type="button" className="auth-forgot" onClick={() => setResetNotice(true)}><LockKey size={18} weight="fill" aria-hidden="true" />Forgot Password?</button>
-              <span className="auth-forgot-rule" aria-hidden="true" />
-              {resetNotice && <p className="help" role="status">Password reset isn’t set up yet. Please contact Frostpoint staff for help.</p>}
-            </div>
-          )}
+          <div className="auth-footer-actions">
+            {mode === "login" ? (
+              <>
+                <button type="button" className="auth-forgot" onClick={() => setResetNotice(true)}><LockKey size={18} weight="fill" aria-hidden="true" />Forgot Password?</button>
+                <button type="button" className="auth-register-link" onClick={() => { setMode("register"); setErr(""); setFe({}); setResetNotice(false); }}><PencilSimple size={18} aria-hidden="true" />Register</button>
+              </>
+            ) : (
+              <>
+                <span className="auth-return-label">Already have an account?</span>
+                <button type="button" className="auth-register-link" onClick={() => { setMode("login"); setErr(""); setFe({}); setResetNotice(false); }}>Sign in</button>
+              </>
+            )}
+            {resetNotice && mode === "login" && <p className="help" role="status">Password reset isn’t set up yet. Please contact Frostpoint staff for help.</p>}
+          </div>
         </form>
       </div>
     </main>
