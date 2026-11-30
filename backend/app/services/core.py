@@ -110,7 +110,9 @@ def quote(db: Session, lines, mode: str, location: str):
             "free_delivery_threshold": threshold, "notes": notes}
 
 
-def place_order(db: Session, user: models.Account, data) -> models.Order:
+def place_order(db: Session, user: models.Account, data, by: models.Account | None = None,
+                *, rider_id: int | None = None) -> models.Order:
+    """`user` owns the order; `by` is whoever entered it, when that is someone else."""
     resolved = _load_lines(db, data.items, lock=True)
     if data.mode not in ("delivery", "pickup"):
         raise HTTPException(400, "Invalid mode")
@@ -127,7 +129,9 @@ def place_order(db: Session, user: models.Account, data) -> models.Order:
         dest_lng=data.dest_lng if data.mode == "delivery" else None,
         subtotal=subtotal, delivery_fee=fee, total=subtotal + fee,
     )
-    order.events.append(models.OrderEvent(status="Order Placed", by_id=user.id))
+    if rider_id is not None:
+        assign_rider(db, order, rider_id)
+    order.events.append(models.OrderEvent(status="Order Placed", by_id=(by or user).id))
     for p, q in resolved:
         # Atomic: only decrements if enough stock remains.
         res = db.execute(update(models.Product)

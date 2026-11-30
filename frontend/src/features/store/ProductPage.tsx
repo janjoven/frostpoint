@@ -23,7 +23,7 @@ export default function ProductPage() {
   return (
     <div className="stack" style={{ maxWidth: 560, margin: "0 auto" }}>
       <Link to="/" className="row" style={{ gap: 4 }}><CaretLeft size={18} aria-hidden="true" /> All products</Link>
-      <ProductArt category={p.category} badge={p.badge} />
+      <ProductArt category={p.category} badge={p.badge} imageUrl={p.image_url} label={p.name} />
       <div className="row spread nowrap"><h1>{p.name}</h1><span className="num"><strong style={{ fontSize: 20 }}>{peso(p.price)}</strong>/{p.uom}</span></div>
       <p className="muted">{p.description}</p>
       {p.min_order_qty > 1 && <p className="help">Minimum order: {p.min_order_qty} {p.uom}</p>}

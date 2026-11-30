@@ -18,7 +18,7 @@ function Row({ p }: { p: Product }) {
   const low = !out && p.stock <= p.low_stock_at;
   return (
     <article className="card prod-row" data-ui-id={`product-${p.id}`}>
-      <Link to={`/product/${p.id}`} className="prod-art" tabIndex={-1} aria-hidden="true"><ProductArt category={p.category} compact /></Link>
+      <Link to={`/product/${p.id}`} className="prod-art" tabIndex={-1} aria-hidden="true"><ProductArt category={p.category} imageUrl={p.image_url} compact /></Link>
       <div className="prod-info">
         <div className="prod-heading">
           <h2><Link to={`/product/${p.id}`}>{p.name}</Link></h2>

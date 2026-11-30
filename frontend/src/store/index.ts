@@ -44,7 +44,7 @@ export const useAuth = create<AuthState>((set) => ({
   },
 }));
 
-export type Product = { id: number; name: string; category: string; price: string; uom: string; stock: number; description: string; badge: string; min_order_qty: number; low_stock_at: number; is_active: boolean };
+export type Product = { id: number; name: string; category: string; price: string; uom: string; stock: number; description: string; image_url?: string; badge: string; min_order_qty: number; low_stock_at: number; is_active: boolean };
 
 type CartState = { lines: Record<number, number>; set: (id: number, qty: number) => void; add: (id: number, qty: number) => void; clear: () => void };
 const CART_KEY = MOCK_MODE ? "fp-mock-cart" : "fp-cart";

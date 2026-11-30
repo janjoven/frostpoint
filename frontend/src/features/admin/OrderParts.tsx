@@ -1,21 +1,63 @@
-import { MapPin, Trash } from "@phosphor-icons/react";
+import { MapPin, Phone, Trash } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import { ProofImage } from "../../components/ProofImage";
 import { Modal, StatusBadge } from "../../components/ui";
 import { api } from "../../lib/api";
-import { fmtDateTime, isOpen, NEXT, PAY_LABEL, PAY_TONE, peso, toLocalInput } from "../../lib/format";
+import { fmtDateTime, isOpen, NEXT, PAY_LABEL, PAY_TONE, pesoFixed, toLocalInput } from "../../lib/format";
 import { useAct } from "../../lib/hooks";
 import { osmLink } from "../../lib/track";
-import { ask } from "../../store";
+import { ask, type Product } from "../../store";
 
 export type Order = {
   id: number; customer_name: string; receiver_name: string; phone: string; address: string; location: string; mode: string;
   schedule_at: string | null; payment_method: string; payment_ref: string; payment_status: string; has_proof: boolean; notes: string;
   subtotal: string; delivery_fee: string; total: string; status: string; cancel_reason: string; created_at: string;
-  items: { name: string; qty: number; price: string }[];
+  items: { product_id: number | null; name: string; qty: number; price: string }[];
   events: { status: string; at: string }[];
   dest_lat: number | null; dest_lng: number | null; rider_id: number | null; rider_name: string; rider_accepted_at: string | null; has_delivery_proof: boolean;
 };
+
+export function useOrderProductUnits() {
+  // Order lines only store the product ID. Include hidden products when looking up units.
+  const products = useQuery({ queryKey: ["products", "all"], queryFn: () => api<Product[]>("/products?all=true") });
+  return new Map((products.data ?? []).map((product) => [product.id, product.uom]));
+}
+
+export function OrderItems({ order, units }: { order: Order; units: ReadonlyMap<number, string> }) {
+  return (
+    <>
+      <div className="table-wrap">
+        <table className="admin-order-lines" aria-label="Order products">
+          <thead>
+            <tr>
+              <th scope="col">Name</th>
+              <th scope="col">Qty/UOM</th>
+              <th aria-hidden="true" />
+              <th scope="col">Unit Price</th>
+              <th scope="col"><span className="sr-only">Amount</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            {order.items.map((item, index) => (
+              <tr key={index}>
+                <th scope="row">{item.name}</th>
+                <td className="num">{item.qty} {item.product_id == null ? "" : units.get(item.product_id)}</td>
+                <td className="admin-order-times" aria-hidden="true">×</td>
+                <td className="num">{pesoFixed(item.price)}</td>
+                <td className="num admin-order-amount">{pesoFixed(Number(item.price) * item.qty)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <dl className="admin-order-totals">
+        <div><dt>Subtotal</dt><dd className="num">{pesoFixed(order.subtotal)}</dd></div>
+        <div><dt>Delivery Fee</dt><dd className="num">{pesoFixed(order.delivery_fee)}</dd></div>
+        <div className="admin-order-grand"><dt>Total</dt><dd className="num">{pesoFixed(order.total)}</dd></div>
+      </dl>
+    </>
+  );
+}
 
 export function useOrderActions() {
   const setStatus = useAct(async ({ id, status }: { id: number; status: string }) => {
@@ -54,9 +96,13 @@ export function StatusSelect({ o }: { o: Order }) {
 
 export const ProofViewer = ProofImage;
 
+export function useOrderRiders(enabled = true) {
+  return useQuery({ queryKey: ["riders"], queryFn: () => api<{ id: number; name: string }[]>("/riders"), enabled });
+}
+
 /** Staff pick which rider delivers an order; riders only see orders assigned to them. */
 function RiderPicker({ o }: { o: Order }) {
-  const riders = useQuery({ queryKey: ["riders"], queryFn: () => api<{ id: number; name: string }[]>("/riders") });
+  const riders = useOrderRiders();
   const assign = useAct((rider_id: number | null) => api(`/orders/${o.id}/rider`, { method: "PATCH", body: { rider_id } }),
     { invalidate: ["orders"], success: "Rider updated" });
   return (
@@ -75,54 +121,69 @@ function RiderPicker({ o }: { o: Order }) {
 }
 
 export function OrderDetail({ o, onClose }: { o: Order; onClose: () => void }) {
+  const units = useOrderProductUnits();
   const { remove } = useOrderActions();
   const resched = useAct((v: string) => api(`/orders/${o.id}/schedule`, { method: "PATCH", body: { schedule_at: new Date(v).toISOString() } }), { invalidate: ["orders"], success: "Schedule updated" });
   const pay = useAct((payment_status: "paid" | "unpaid") => api(`/orders/${o.id}/payment`, { method: "PATCH", body: { payment_status } }),
     { invalidate: ["orders", "stats"], success: "Payment updated" });
   return (
-    <Modal title={`Order #${o.id}`} onClose={onClose}>
-      <div className="stack">
-        <div className="row spread"><StatusBadge status={o.status} /><span className="muted">{fmtDateTime(o.created_at)}</span></div>
-        <div>
-          <strong>{o.receiver_name}</strong> <span className="muted">· {o.phone}</span>
-          <p className="muted wrap-any">{o.mode === "pickup" ? "Pickup" : `${o.address || "—"} (${o.location})`}</p>
-          {o.dest_lat != null && o.dest_lng != null && <a className="row" style={{ gap: 4 }} href={osmLink({ lat: o.dest_lat, lng: o.dest_lng })} target="_blank" rel="noreferrer"><MapPin size={16} aria-hidden="true" /> Customer's pin on the map</a>}
-          {o.notes && <p className="wrap-any">Note: {o.notes}</p>}
-          {o.cancel_reason && <p className="err">Cancelled: {o.cancel_reason}</p>}
+    <Modal title={`Order #${o.id}`} onClose={onClose} className="admin-order-detail">
+      <header className="row spread admin-order-detail-summary">
+        <strong className="wrap-any">{o.receiver_name}</strong>
+        <div className="row">
+          <StatusBadge status={o.status} />
+          <time className="muted" dateTime={o.created_at}>{fmtDateTime(o.created_at)}</time>
         </div>
-        <div className="table-wrap"><table>
-          <tbody>
-            {o.items.map((i, k) => <tr key={k}><td>{i.name}</td><td className="r num">{i.qty} × {peso(i.price)}</td><td className="r num">{peso(Number(i.price) * i.qty)}</td></tr>)}
-            <tr><td colSpan={2} className="muted">Delivery fee</td><td className="r num">{peso(o.delivery_fee)}</td></tr>
-            <tr><td colSpan={2}><strong>Total</strong></td><td className="r num"><strong>{peso(o.total)}</strong></td></tr>
-          </tbody>
-        </table></div>
-        <div className="row spread">
-          <span className="muted">Payment: {o.payment_method}{o.payment_ref && ` · ref ${o.payment_ref}`}</span>
-          <span className={`badge ${PAY_TONE[o.payment_status] ?? ""}`}>{PAY_LABEL[o.payment_status] ?? o.payment_status}</span>
-        </div>
-        {o.has_proof && <ProofViewer id={o.id} />}
-        {o.mode === "delivery" && isOpen(o.status) && <RiderPicker o={o} />}
-        {o.mode === "delivery" && !isOpen(o.status) && o.rider_name && <div className="muted">Rider: {o.rider_name}</div>}
-        {o.has_delivery_proof && <div className="stack" style={{ gap: 6 }}><strong>Delivery photo</strong><ProofViewer id={o.id} kind="delivery-proof" /></div>}
-        {o.status !== "Cancelled" && (o.payment_status === "paid"
-          ? <button className="btn sm" disabled={pay.isPending} onClick={() => pay.mutate("unpaid")}>Undo mark as paid</button>
-          : <button className="btn primary sm" disabled={pay.isPending} onClick={() => pay.mutate("paid")}>Mark as paid</button>)}
-        <div>
-          <strong>History</strong>
-          <ul className="muted" style={{ margin: "4px 0 0", paddingLeft: 18 }}>
-            {o.events.map((e, k) => <li key={k}>{e.status} · {fmtDateTime(e.at)}</li>)}
-          </ul>
-        </div>
-        <label className="field"><span className="lbl">Scheduled for</span>
-          <input type="datetime-local" className="input" defaultValue={toLocalInput(o.schedule_at ?? o.created_at)}
-            onBlur={(e) => e.target.value && e.target.value !== toLocalInput(o.schedule_at ?? o.created_at) && resched.mutate(e.target.value)} />
-        </label>
-        <div className="row" style={{ justifyContent: "space-between" }}>
-          <button className="btn danger" onClick={() => remove.mutate(o.id, { onSuccess: onClose })}><Trash size={18} aria-hidden="true" /> Delete</button>
-          <button className="btn primary" onClick={onClose}>Done</button>
+      </header>
+
+      <OrderItems order={o} units={units} />
+
+      <div className="admin-order-detail-grid">
+        <section className="stack admin-order-detail-column" aria-label="Fulfilment">
+          <h3>Fulfilment</h3>
+          <div>
+            <p className="muted wrap-any">{o.mode === "pickup" ? "Pickup" : `${o.address || "—"} (${o.location})`}</p>
+            {o.phone && (
+              <p><a className="admin-order-detail-contact-link" href={`tel:${o.phone}`}><Phone size={16} aria-hidden="true" /> {o.phone}</a></p>
+            )}
+            {o.dest_lat != null && o.dest_lng != null && <p><a className="admin-order-detail-contact-link" href={osmLink({ lat: o.dest_lat, lng: o.dest_lng })} target="_blank" rel="noreferrer"><MapPin size={16} aria-hidden="true" /> Customer's pin on the map</a></p>}
+            {o.notes && <p className="wrap-any">Note: {o.notes}</p>}
+            {o.cancel_reason && <p className="err wrap-any">Cancelled: {o.cancel_reason}</p>}
+          </div>
+          {o.mode === "delivery" && isOpen(o.status) && <RiderPicker o={o} />}
+          {o.mode === "delivery" && !isOpen(o.status) && o.rider_name && <p className="muted">Rider: {o.rider_name}</p>}
+          {o.has_delivery_proof && <div className="stack admin-order-detail-column"><strong>Delivery photo</strong><ProofViewer id={o.id} kind="delivery-proof" /></div>}
+          <label className="field admin-order-detail-bottom"><span className="lbl">Scheduled for</span>
+            <input type="datetime-local" className="input" defaultValue={toLocalInput(o.schedule_at ?? o.created_at)}
+              onBlur={(e) => e.target.value && e.target.value !== toLocalInput(o.schedule_at ?? o.created_at) && resched.mutate(e.target.value)} />
+          </label>
+        </section>
+
+        <div className="stack admin-order-detail-column">
+          <section aria-label="Order history">
+            <h3>History</h3>
+            <ul className="muted admin-order-detail-history">
+              {o.events.map((event, index) => <li key={index}>{event.status} · {fmtDateTime(event.at)}</li>)}
+            </ul>
+          </section>
+          <section className="stack admin-order-detail-column admin-order-detail-bottom" aria-label="Payment">
+            <h3>Payment</h3>
+            <div className="row spread">
+              <span className="muted wrap-any">{o.payment_method}{o.payment_ref && ` · ref ${o.payment_ref}`}</span>
+              <span className={`badge ${PAY_TONE[o.payment_status] ?? ""}`}>{PAY_LABEL[o.payment_status] ?? o.payment_status}</span>
+            </div>
+            {o.has_proof && <ProofViewer id={o.id} />}
+            {o.status !== "Cancelled" && (o.payment_status === "paid"
+              ? <button type="button" className="btn sm" disabled={pay.isPending} onClick={() => pay.mutate("unpaid")}>Undo mark as paid</button>
+              : <button type="button" className="btn primary sm" disabled={pay.isPending} onClick={() => pay.mutate("paid")}>Mark as paid</button>)}
+          </section>
         </div>
       </div>
+
+      <footer className="row spread admin-order-detail-actions">
+        <button type="button" className="btn danger" disabled={remove.isPending} onClick={() => remove.mutate(o.id, { onSuccess: onClose })}><Trash size={18} aria-hidden="true" /> Delete</button>
+        <button type="button" className="btn primary" onClick={onClose}>Done</button>
+      </footer>
     </Modal>
   );
 }

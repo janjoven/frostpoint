@@ -1,0 +1,30 @@
+[Unit]
+Description=FROSTPOINT API (FastAPI/uvicorn)
+After=network-online.target postgresql.service
+Wants=network-online.target
+Requires=postgresql.service
+
+[Service]
+Type=simple
+User=developer
+Group=developer
+WorkingDirectory=/home/developer/frostpoint/backend
+EnvironmentFile=/etc/frostpoint/api.env
+# Migrations and the idempotent seed run on every start (same as the Docker CMD).
+ExecStartPre=/home/developer/frostpoint/backend/.venv/bin/alembic upgrade head
+ExecStartPre=/home/developer/frostpoint/backend/.venv/bin/python -m app.seed
+ExecStart=/home/developer/frostpoint/backend/.venv/bin/uvicorn app.main:app \
+    --host 127.0.0.1 --port 8100 --workers 1 \
+    --proxy-headers --forwarded-allow-ips 127.0.0.1
+Restart=on-failure
+RestartSec=5
+
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+# Proof-of-payment uploads live here.
+ReadWritePaths=/var/lib/frostpoint
+
+[Install]
+WantedBy=multi-user.target

@@ -1,18 +1,56 @@
-import { Plus, Trash, Users as UsersIcon } from "@phosphor-icons/react";
+import { Eye, EyeSlash, Key, PencilSimple, Plus, Trash, Users as UsersIcon } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
-import { FormEvent, useState } from "react";
+import { FormEvent, ReactNode, useCallback, useState } from "react";
 import { Button, Empty, ErrorState, Field, Modal, Skeleton } from "../../components/ui";
 import { api } from "../../lib/api";
 import { fmtDate, peso } from "../../lib/format";
 import { useAct } from "../../lib/hooks";
 import { User, ask, useAuth } from "../../store";
 
+function PasswordInput(p: React.InputHTMLAttributes<HTMLInputElement>) {
+  const [show, setShow] = useState(false);
+  return (
+    <div className="row nowrap">
+      <input {...p} className="input" name="password" type={show ? "text" : "password"} minLength={8} maxLength={128} required autoComplete="new-password" />
+      <button type="button" className="btn icon" onClick={() => setShow(!show)} aria-label={show ? "Hide password" : "Show password"} aria-pressed={show}>
+        {show ? <EyeSlash size={20} aria-hidden="true" /> : <Eye size={20} aria-hidden="true" />}
+      </button>
+    </div>
+  );
+}
+
+type Account = User & { is_active: boolean; created_at: string };
+type Customer = Account & { orders: number; spent: number };
+
+const StatusPill = ({ active }: { active: boolean }) => <span className={`badge ${active ? "ok" : "bad"}`}>{active ? "Active" : "Deactivated"}</span>;
+
+/** Same receipt-style layout as the order cards: heading, one row of details, actions underneath. */
+function UserCard({ user, columns, children }: { user: Account; columns: [string, ReactNode][]; children: ReactNode }) {
+  return (
+    <article className="admin-order-card" aria-label={user.name}>
+      <header className="admin-order-card-head">
+        <div><strong className="admin-user-name">{user.name}</strong><span className="muted admin-order-customer">{user.email}</span></div>
+        <small className="muted">Joined {fmtDate(user.created_at)}</small>
+      </header>
+      <table className="admin-order-lines admin-user-lines">
+        <thead><tr>{columns.map(([label]) => <th scope="col" key={label}>{label}</th>)}</tr></thead>
+        <tbody><tr>{columns.map(([label, value]) => <td key={label}>{value}</td>)}</tr></tbody>
+      </table>
+      <footer className="admin-order-card-foot"><div className="admin-order-card-actions">{children}</div></footer>
+    </article>
+  );
+}
+
 export default function UsersPage() {
   const [tab, setTab] = useState<"customers" | "team">("customers");
   const me = useAuth((s) => s.user)!;
-  const cust = useQuery({ queryKey: ["users", "customers"], queryFn: () => api<any[]>("/admin/customers") });
-  const team = useQuery({ queryKey: ["users", "team"], queryFn: () => api<User[]>("/admin/team") });
+  const cust = useQuery({ queryKey: ["users", "customers"], queryFn: () => api<Customer[]>("/admin/customers") });
+  const team = useQuery({ queryKey: ["users", "team"], queryFn: () => api<Account[]>("/admin/team") });
   const [adding, setAdding] = useState(false);
+  const [pwFor, setPwFor] = useState<Account | null>(null);
+  const [editing, setEditing] = useState<Account | null>(null);
+  const closePassword = useCallback(() => setPwFor(null), []);
+  const closeEdit = useCallback(() => setEditing(null), []);
 
   const patch = useAct(({ id, body }: { id: number; body: object }) => api(`/admin/users/${id}`, { method: "PATCH", body }), { invalidate: ["users"], success: "User updated" });
   const remove = useAct(async (u: { id: number; name: string }) => {
@@ -21,6 +59,36 @@ export default function UsersPage() {
     return api(`/admin/users/${u.id}`, { method: "DELETE" });
   }, { invalidate: ["users"], success: "User deleted" });
   const add = useAct((b: object) => api("/admin/team", { body: b }), { invalidate: ["users"], success: "Team member added" });
+
+  const setPassword = useAct(({ id, password }: { id: number; password: string }) => api(`/admin/users/${id}/password`, { method: "PUT", body: { password } }), { invalidate: ["users"], success: "Password changed" });
+  const submitPassword = (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const password = String(new FormData(e.currentTarget).get("password"));
+    setPassword.mutate({ id: pwFor!.id, password }, { onSuccess: () => setPwFor(null) });
+  };
+
+  const edit = useAct(({ id, body }: { id: number; body: object }) => api<User>(`/admin/users/${id}`, { method: "PATCH", body }), { invalidate: ["users", "orders"], success: "Details saved" });
+  const submitEdit = (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const body = Object.fromEntries(new FormData(e.currentTarget));
+    edit.mutate({ id: editing!.id, body }, {
+      onSuccess: (saved) => {
+        if (saved.id === me.id) useAuth.setState({ user: { ...me, ...saved } });
+        closeEdit();
+      },
+    });
+  };
+
+  /** Edit, Password, Deactivate, Delete. Owners cannot change admin accounts, and nobody deactivates or deletes themselves. */
+  const actions = (u: Account) => {
+    const manageable = u.role !== "admin" || me.role === "admin";
+    return <>
+      {manageable && <button type="button" className="btn sm" aria-label={`Edit ${u.name}`} onClick={() => setEditing(u)}><PencilSimple size={16} aria-hidden="true" /> Edit</button>}
+      {manageable && <button type="button" className="btn sm" aria-label={`Change password for ${u.name}`} onClick={() => setPwFor(u)}><Key size={16} aria-hidden="true" /> Password</button>}
+      {u.id !== me.id && <button type="button" className="btn sm" disabled={patch.isPending} onClick={() => patch.mutate({ id: u.id, body: { is_active: !u.is_active } })}>{u.is_active ? "Deactivate" : "Activate"}</button>}
+      {u.id !== me.id && <button type="button" className="btn sm danger" disabled={remove.isPending} aria-label={`Delete ${u.name}`} onClick={() => remove.mutate(u)}><Trash size={16} aria-hidden="true" /></button>}
+    </>;
+  };
 
   const submit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -44,38 +112,25 @@ export default function UsersPage() {
           cust.isLoading ? <div style={{ padding: 16 }}><Skeleton h={160} /></div> : cust.isError ? <ErrorState error={cust.error} retry={() => cust.refetch()} /> : !cust.data?.length ? (
             <Empty icon={<UsersIcon size={32} aria-hidden="true" />} title="No customers yet" />
           ) : (
-            <div className="table-wrap admin-users-table"><table>
-              <thead><tr><th>Customer</th><th>Phone</th><th className="r">Orders</th><th className="r">Spent</th><th>Joined</th><th>Status</th><th><span className="sr-only">Actions</span></th></tr></thead>
-              <tbody>{cust.data.map((c) => (
-                <tr key={c.id}>
-                  <td data-label="Customer"><strong className="admin-person-name">{c.name}</strong><div className="muted wrap-any admin-person-email">{c.email}</div></td>
-                  <td data-label="Phone" className="num">{c.phone || "—"}</td><td data-label="Orders" className="r num">{c.orders}</td><td data-label="Spent" className="r num">{peso(c.spent)}</td><td data-label="Joined">{fmtDate(c.created_at)}</td>
-                  <td data-label="Status"><span className={`badge ${c.is_active ? "ok" : "bad"}`}>{c.is_active ? "Active" : "Deactivated"}</span></td>
-                  <td data-label="Actions"><div className="row admin-table-actions">
-                    <button className="btn sm" disabled={patch.isPending} onClick={() => patch.mutate({ id: c.id, body: { is_active: !c.is_active } })}>{c.is_active ? "Deactivate" : "Activate"}</button>
-                    <button className="btn sm danger" disabled={remove.isPending} aria-label={`Delete ${c.name}`} onClick={() => remove.mutate(c)}><Trash size={16} aria-hidden="true" /></button>
-                  </div></td>
-                </tr>))}</tbody></table></div>
+            <div className="admin-orders-cards">{cust.data.map((c) => (
+              <UserCard key={c.id} user={c} columns={[
+                ["Mobile number", <span className="num">{c.phone || "—"}</span>],
+                ["Orders", <span className="num">{c.orders}</span>],
+                ["Spent", <span className="num">{peso(c.spent)}</span>],
+                ["Status", <StatusPill active={c.is_active} />],
+              ]}>{actions(c)}</UserCard>))}</div>
           )
         ) : team.isLoading ? <div style={{ padding: 16 }}><Skeleton h={160} /></div> : team.isError ? <ErrorState error={team.error} retry={() => team.refetch()} /> : !team.data?.length ? <Empty icon={<UsersIcon size={32} aria-hidden="true" />} title="No team members yet" /> : (
-          <div className="table-wrap admin-users-table"><table>
-            <thead><tr><th>Member</th><th>Role</th><th>Status</th><th><span className="sr-only">Actions</span></th></tr></thead>
-            <tbody>{team.data!.map((m) => (
-              <tr key={m.id}>
-                <td data-label="Member"><strong className="admin-person-name">{m.name}</strong><div className="muted wrap-any admin-person-email">{m.email}</div></td>
-                <td data-label="Role">
-                  <label><span className="sr-only">Role for {m.name}</span>
-                    <select className="input" value={m.role} disabled={patch.isPending || m.id === me.id || (m.role === "admin" && me.role !== "admin")}
-                      onChange={(e) => patch.mutate({ id: m.id, body: { role: e.target.value } })}>
-                      <option value="staff">Staff</option><option value="rider">Rider</option><option value="owner">Owner</option>{(me.role === "admin" || m.role === "admin") && <option value="admin">Admin</option>}
-                    </select></label>
-                </td>
-                <td data-label="Status"><span className={`badge ${(m as any).is_active ? "ok" : "bad"}`}>{(m as any).is_active ? "Active" : "Deactivated"}</span></td>
-                <td data-label="Actions">{m.id !== me.id && <div className="row admin-table-actions">
-                  <button className="btn sm" disabled={patch.isPending} onClick={() => patch.mutate({ id: m.id, body: { is_active: !(m as any).is_active } })}>{(m as any).is_active ? "Deactivate" : "Activate"}</button>
-                  <button className="btn sm danger" disabled={remove.isPending} aria-label={`Delete ${m.name}`} onClick={() => remove.mutate(m)}><Trash size={16} aria-hidden="true" /></button>
-                </div>}</td>
-              </tr>))}</tbody></table></div>
+          <div className="admin-orders-cards">{team.data.map((m) => (
+            <UserCard key={m.id} user={m} columns={[
+              ["Mobile number", <span className="num">{m.phone || "—"}</span>],
+              ["Role", <label><span className="sr-only">Role for {m.name}</span>
+                <select className="input" value={m.role} disabled={patch.isPending || m.id === me.id || (m.role === "admin" && me.role !== "admin")}
+                  onChange={(e) => patch.mutate({ id: m.id, body: { role: e.target.value } })}>
+                  <option value="staff">Staff</option><option value="rider">Rider</option><option value="owner">Owner</option>{(me.role === "admin" || m.role === "admin") && <option value="admin">Admin</option>}
+                </select></label>],
+              ["Status", <StatusPill active={m.is_active} />],
+            ]}>{actions(m)}</UserCard>))}</div>
         )}
       </div>
       {adding && (
@@ -83,11 +138,36 @@ export default function UsersPage() {
           <form className="stack admin-edit-form" onSubmit={submit}>
             <Field label="Full name">{(p) => <input {...p} className="input" name="name" required data-autofocus />}</Field>
             <Field label="Email">{(p) => <input {...p} className="input" name="email" type="email" required />}</Field>
-            <Field label="Temporary password" help="At least 8 characters. They should change it after first sign-in.">{(p) => <input {...p} className="input" name="password" type="password" minLength={8} required autoComplete="new-password" />}</Field>
+            <Field label="Temporary password" help="At least 8 characters. They should change it after first sign-in.">{(p) => <PasswordInput {...p} />}</Field>
             <Field label="Role">{(p) => <select {...p} className="input" name="role"><option value="staff">Staff</option><option value="rider">Rider</option><option value="owner">Owner</option></select>}</Field>
             <div className="admin-form-actions">
               <button type="button" className="btn" onClick={() => setAdding(false)}>Cancel</button>
               <Button className="primary" type="submit" loading={add.isPending}>Add member</Button>
+            </div>
+          </form>
+        </Modal>
+      )}
+      {editing && (
+        <Modal title={`Edit ${editing.name}`} onClose={closeEdit}>
+          <form className="stack admin-edit-form" onSubmit={submitEdit}>
+            <Field label="Full name">{(p) => <input {...p} className="input" name="name" defaultValue={editing.name} minLength={2} maxLength={120} required data-autofocus />}</Field>
+            <Field label="Mobile number" help="PH mobile number like 0917 123 4567. Leave blank if there is none.">{(p) => <input {...p} className="input" name="phone" type="tel" inputMode="tel" defaultValue={editing.phone} />}</Field>
+            <Field label="Email" help="This is what they sign in with.">{(p) => <input {...p} className="input" name="email" type="email" defaultValue={editing.email} required />}</Field>
+            <div className="admin-form-actions">
+              <button type="button" className="btn" onClick={closeEdit}>Cancel</button>
+              <Button className="primary" type="submit" loading={edit.isPending}>Save changes</Button>
+            </div>
+          </form>
+        </Modal>
+      )}
+      {pwFor && (
+        <Modal title={`Change password for ${pwFor.name}`} onClose={closePassword}>
+          <form className="stack admin-edit-form" onSubmit={submitPassword}>
+            <p className="muted">The current password is stored encrypted and can't be shown. Enter a new one to replace it.</p>
+            <Field label="New password" help="At least 8 characters. Use the eye button to check it before saving.">{(p) => <PasswordInput {...p} data-autofocus />}</Field>
+            <div className="admin-form-actions">
+              <button type="button" className="btn" onClick={() => setPwFor(null)}>Cancel</button>
+              <Button className="primary" type="submit" loading={setPassword.isPending}>Save password</Button>
             </div>
           </form>
         </Modal>
