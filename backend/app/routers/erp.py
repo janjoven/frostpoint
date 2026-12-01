@@ -18,7 +18,7 @@ def no_cache(response: Response):
 
 
 router = APIRouter(prefix="/api/admin/erp/requisitions", tags=["ERP requisitions"],
-                   dependencies=[Depends(require_roles("admin")), Depends(no_cache)])
+                   dependencies=[Depends(require_roles("admin", "owner")), Depends(no_cache)])
 
 
 class ItemEdit(BaseModel):

@@ -11,9 +11,9 @@ from sqlalchemy.orm import Session
 
 from .. import models, schemas
 from ..db import get_db
-from ..deps import owner_up, staff_up
+from ..deps import LEGACY_STAFF_PAGES, owner_up, staff_up, valid_page_access
 from ..security import hash_password
-from ..services.core import log, order_out, place_order
+from ..services.core import log, order_out, order_reference, place_order
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 MNL = ZoneInfo("Asia/Manila")
@@ -159,15 +159,15 @@ def export_xlsx(period: str, user=Depends(staff_up), db: Session = Depends(get_d
     for s in data["series"]:
         ws.append([s["label"], s["orders"], s["revenue"]])
     ws = wb.create_sheet("Orders")
-    ws.append(["Order #", "Date", "Customer", "Mode", "Payment", "Status", "Subtotal", "Delivery", "Total"])
+    ws.append(["Order reference", "Date", "Customer", "Mode", "Payment", "Status", "Subtotal", "Delivery", "Total"])
     for o in data["_orders"]:
-        ws.append([o.id, o.created_at.astimezone(MNL).strftime("%Y-%m-%d %H:%M"), o.receiver_name, o.mode,
+        ws.append([order_reference(o), o.created_at.astimezone(MNL).strftime("%Y-%m-%d %H:%M"), o.receiver_name, o.mode,
                    o.payment_method, o.status, float(o.subtotal), float(o.delivery_fee), float(o.total)])
     ws = wb.create_sheet("Items")
-    ws.append(["Order #", "Item", "Qty", "Price"])
+    ws.append(["Order reference", "Item", "Qty", "Price"])
     for o in data["_orders"]:
         for it in o.items:
-            ws.append([o.id, it.name, it.qty, float(it.price)])
+            ws.append([order_reference(o), it.name, it.qty, float(it.price)])
     buf = io.BytesIO()
     wb.save(buf)
     buf.seek(0)
@@ -184,7 +184,7 @@ def make_order(data: schemas.StaffOrderIn, user=Depends(staff_up), db: Session =
         if not owner or owner.role != "customer" or not owner.is_active:
             raise HTTPException(400, "Choose an active customer")
     o = place_order(db, owner, data, by=user, rider_id=data.rider_id)
-    log(db, user, "Added", "order", f"Made order #{o.id} for {o.receiver_name}",
+    log(db, user, "Added", "order", f"Made order {order_reference(o)} for {o.receiver_name}",
         {"after": {"total": str(o.total), "customer_id": data.customer_id}})
     db.commit()
     return order_out(o)
@@ -213,9 +213,19 @@ def add_member(data: schemas.TeamMemberIn, user=Depends(owner_up), db: Session =
         raise HTTPException(400, "Invalid role")
     if data.role == "admin" and user.role != "admin":
         raise HTTPException(403, "Only an admin can create admins")
+    if user.role == "staff" and data.role != "staff":
+        raise HTTPException(403, "Staff can only create staff members")
+    pages = valid_page_access(data.page_access)
+    if data.role == "staff" and not pages:
+        raise HTTPException(422, "Select at least one page for staff")
+    if data.role != "staff" and pages:
+        raise HTTPException(422, "Page access applies only to staff")
+    if user.role == "staff" and not set(pages or []) <= set(user.page_access if user.page_access is not None else LEGACY_STAFF_PAGES):
+        raise HTTPException(403, "Cannot grant access to pages you cannot use")
     if db.scalar(select(models.Account).where(models.Account.email == data.email.lower())):
         raise HTTPException(409, "Email already in use")
-    a = models.Account(email=data.email.lower(), name=data.name, role=data.role,
+    a = models.Account(email=data.email.lower(), name=data.name, role=data.role, phone=data.phone,
+                       page_access=pages if data.role == "staff" else None,
                        password_hash=hash_password(data.password))
     db.add(a)
     log(db, user, "Added", "user", f"Added team member {a.name} ({a.role})", {"after": {"email": a.email, "role": a.role}})
@@ -234,7 +244,21 @@ def edit_user(uid: int, data: schemas.AccountEdit, user=Depends(owner_up), db: S
         raise HTTPException(400, "Invalid role")
     if (data.role == "admin" or a.role == "admin") and user.role != "admin":
         raise HTTPException(403, "Only an admin can change admin roles")
+    if user.role == "staff" and (a.role not in ("staff", "customer") or (data.role and data.role != a.role)):
+        raise HTTPException(403, "Staff cannot manage other roles")
     changes = data.model_dump(exclude_none=True)
+    if "page_access" in changes:
+        pages = valid_page_access(changes["page_access"])
+        if a.role != "staff" and data.role != "staff":
+            raise HTTPException(422, "Page access applies only to staff")
+        if not pages:
+            raise HTTPException(422, "Select at least one page for staff")
+        if user.role == "staff" and not set(pages) <= set(user.page_access if user.page_access is not None else LEGACY_STAFF_PAGES):
+            raise HTTPException(403, "Cannot grant access to pages you cannot use")
+    if data.role == "staff" and a.role != "staff" and "page_access" not in changes:
+        changes["page_access"] = ["dashboard"]
+    if data.role and data.role != "staff":
+        changes["page_access"] = None
     if "email" in changes:
         changes["email"] = changes["email"].lower()
         if db.scalar(select(models.Account.id).where(models.Account.email == changes["email"], models.Account.id != a.id)):
@@ -256,6 +280,8 @@ def set_password(uid: int, data: schemas.PasswordSet, user=Depends(owner_up), db
         raise HTTPException(404, "User not found")
     if a.role == "admin" and user.role != "admin":
         raise HTTPException(403, "Only an admin can change an admin password")
+    if user.role == "staff" and a.role not in ("staff", "customer"):
+        raise HTTPException(403, "Staff cannot manage other roles")
     a.password_hash = hash_password(data.password)
     # Never put the password or its hash in the activity log.
     log(db, user, "Edited", "user", f"Changed password for {a.name}")
@@ -269,6 +295,8 @@ def delete_user(uid: int, user=Depends(owner_up), db: Session = Depends(get_db))
         raise HTTPException(400, "Cannot delete this user")
     if a.role == "admin" and user.role != "admin":
         raise HTTPException(403, "Only an admin can delete admins")
+    if user.role == "staff" and a.role not in ("staff", "customer"):
+        raise HTTPException(403, "Staff cannot manage other roles")
     if db.scalar(select(func.count()).select_from(models.Order).where(models.Order.customer_id == a.id)):
         raise HTTPException(409, "User has orders; deactivate instead of deleting")
     log(db, user, "Deleted", "user", f"Deleted user {a.name}", {"before": {"email": a.email, "role": a.role}})

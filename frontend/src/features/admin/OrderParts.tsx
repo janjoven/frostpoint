@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ProofImage } from "../../components/ProofImage";
 import { Modal, StatusBadge } from "../../components/ui";
 import { api } from "../../lib/api";
-import { fmtDateTime, isOpen, NEXT, PAY_LABEL, PAY_TONE, pesoFixed, toLocalInput } from "../../lib/format";
+import { fmtDateTime, isOpen, NEXT, orderRef, PAY_LABEL, PAY_TONE, pesoFixed, toLocalInput } from "../../lib/format";
 import { useAct } from "../../lib/hooks";
 import { osmLink } from "../../lib/track";
 import { ask, type Product } from "../../store";
@@ -60,20 +60,20 @@ export function OrderItems({ order, units }: { order: Order; units: ReadonlyMap<
 }
 
 export function useOrderActions() {
-  const setStatus = useAct(async ({ id, status }: { id: number; status: string }) => {
+  const setStatus = useAct(async ({ order, status }: { order: Order; status: string }) => {
     let reason = "";
     if (status === "Cancelled") {
-      const r = await ask({ title: `Cancel order #${id}?`, confirm: "Cancel order", danger: true, input: { label: "Reason (required)", required: true } });
+      const r = await ask({ title: `Cancel order ${orderRef(order)}?`, confirm: "Cancel order", danger: true, input: { label: "Reason (required)", required: true } });
       if (!r) throw new Error("Cancellation aborted");
       reason = String(r);
     }
-    return api(`/orders/${id}/status`, { method: "PATCH", body: { status, reason } });
+    return api(`/orders/${order.id}/status`, { method: "PATCH", body: { status, reason } });
   }, { invalidate: ["orders", "stats", "products"], success: "Order updated" });
 
-  const remove = useAct(async (id: number) => {
-    const ok = await ask({ title: `Delete order #${id}?`, body: "This permanently removes the order and its history.", confirm: "Delete", danger: true });
+  const remove = useAct(async (order: Order) => {
+    const ok = await ask({ title: `Delete order ${orderRef(order)}?`, body: "This permanently removes the order and its history.", confirm: "Delete", danger: true });
     if (!ok) throw new Error("Delete cancelled");
-    return api(`/orders/${id}`, { method: "DELETE" });
+    return api(`/orders/${order.id}`, { method: "DELETE" });
   }, { invalidate: ["orders", "stats"], success: "Order deleted" });
   return { setStatus, remove };
 }
@@ -84,9 +84,9 @@ export function StatusSelect({ o }: { o: Order }) {
   if (!next.length) return <StatusBadge status={o.status} />;
   return (
     <label>
-      <span className="sr-only">Change status of order {o.id}</span>
+      <span className="sr-only">Change status of order {orderRef(o)}</span>
       <select className="input" style={{ minWidth: 170 }} value={o.status} disabled={setStatus.isPending}
-        onChange={(e) => setStatus.mutate({ id: o.id, status: e.target.value })}>
+        onChange={(e) => setStatus.mutate({ order: o, status: e.target.value })}>
         <option value={o.status}>{o.status}</option>
         {next.map((n) => <option key={n}>{n}</option>)}
       </select>
@@ -127,7 +127,7 @@ export function OrderDetail({ o, onClose }: { o: Order; onClose: () => void }) {
   const pay = useAct((payment_status: "paid" | "unpaid") => api(`/orders/${o.id}/payment`, { method: "PATCH", body: { payment_status } }),
     { invalidate: ["orders", "stats"], success: "Payment updated" });
   return (
-    <Modal title={`Order #${o.id}`} onClose={onClose} className="admin-order-detail">
+    <Modal title={`Order ${orderRef(o)}`} onClose={onClose} className="admin-order-detail">
       <header className="row spread admin-order-detail-summary">
         <strong className="wrap-any">{o.receiver_name}</strong>
         <div className="row">
@@ -181,7 +181,7 @@ export function OrderDetail({ o, onClose }: { o: Order; onClose: () => void }) {
       </div>
 
       <footer className="row spread admin-order-detail-actions">
-        <button type="button" className="btn danger" disabled={remove.isPending} onClick={() => remove.mutate(o.id, { onSuccess: onClose })}><Trash size={18} aria-hidden="true" /> Delete</button>
+        <button type="button" className="btn danger" disabled={remove.isPending} onClick={() => remove.mutate(o, { onSuccess: onClose })}><Trash size={18} aria-hidden="true" /> Delete</button>
         <button type="button" className="btn primary" onClick={onClose}>Done</button>
       </footer>
     </Modal>

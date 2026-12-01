@@ -26,6 +26,10 @@ Open the URL printed by Vite (usually http://localhost:5173). Mock mode starts a
 
 The catalog, checkout, orders, tracking, business dashboard, reports, users, settings, promotions, and support use browser-local fixtures. Edits persist after refresh; **Reset demo** restores the sample data. Data is shared between demo roles in the same browser. Tracking and pricing are simulated, PDF/print use sample report data, and Excel export requires the real API. Map tiles still require an internet connection. Mock mode never sends requests to the backend; it runs only with `dev:mock` and is disabled in production builds. Use `npm run dev` to return to the real API workflow.
 
+## Team page access
+
+In **Users → Team & Access**, select a role when adding a member. Admin has every admin page and Developer Mode in local development. Owner has every admin page except Developer Mode. Staff requires at least one selected page; those choices also protect the corresponding API actions and can be changed later with **Edit**. Rider uses the separate rider dashboard. Existing staff accounts without a saved page selection retain their previous access until edited.
+
 ## Local developer UI editor
 
 **Developer Mode** appears in the Admin account sidebar during normal local development (`npm run dev` or `npm run dev:mock`). No special editor command is required. Sign in as Admin, or select **Admin** using the mock controls, then open **Developer Mode** and click **Enable developer mode** to show the floating **UI editor** button. The editor starts disabled; your preference is saved in this browser. **Disable developer mode** removes the editor and preview overrides while preserving saved edits. In mock mode, enable it before switching to other mock roles to edit their screens. `npm run dev:editor` remains an optional shortcut for a loopback-only mock server. The sidebar entry and settings route are Admin-only and excluded from production builds, along with the editor; no developer account is added to the deployed application. Normal `dev` keeps using the real API, while `dev:mock` and `dev:editor` use fixtures.
@@ -48,7 +52,7 @@ The editor prefers `data-ui-id` hooks when present and otherwise generates struc
 In real API mode, all AML section cards, paginated lists, search, status filters,
 and record details read from ERP through FastAPI. Requisitions also support a With MR
 filter. `npm run dev:mock` continues to use browser-local sample records.
-Live ERP access is restricted to local Admin accounts. No ERP credentials are sent
+Live ERP access is restricted to local Admin and Owner accounts. No ERP credentials are sent
 to the frontend, and ERP responses are excluded from service-worker caching.
 
 | AML section | ERP DocType | Status mapping |

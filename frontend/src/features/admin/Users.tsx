@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { FormEvent, ReactNode, useCallback, useState } from "react";
 import { Button, Empty, ErrorState, Field, Modal, Skeleton } from "../../components/ui";
 import { api } from "../../lib/api";
+import { ADMIN_PAGES, canAccess, LEGACY_STAFF_PAGES, type AdminPage } from "../../lib/adminAccess";
 import { fmtDate, peso } from "../../lib/format";
 import { useAct } from "../../lib/hooks";
 import { User, ask, useAuth } from "../../store";
@@ -47,8 +48,30 @@ export default function UsersPage() {
   const cust = useQuery({ queryKey: ["users", "customers"], queryFn: () => api<Customer[]>("/admin/customers") });
   const team = useQuery({ queryKey: ["users", "team"], queryFn: () => api<Account[]>("/admin/team") });
   const [adding, setAdding] = useState(false);
+  const [newRole, setNewRole] = useState<User["role"]>("staff");
+  const [newPages, setNewPages] = useState<AdminPage[]>([]);
+  const [editPages, setEditPages] = useState<AdminPage[]>([]);
+  const [accessError, setAccessError] = useState("");
   const [pwFor, setPwFor] = useState<Account | null>(null);
   const [editing, setEditing] = useState<Account | null>(null);
+  const openEdit = (account: Account) => {
+    setEditing(account);
+    setEditPages(account.page_access ?? LEGACY_STAFF_PAGES);
+    setAccessError("");
+  };
+  const togglePage = (pages: AdminPage[], setPages: (pages: AdminPage[]) => void, page: AdminPage) => {
+    setPages(pages.includes(page) ? pages.filter((value) => value !== page) : [...pages, page]);
+    setAccessError("");
+  };
+  const accessChoices = (pages: AdminPage[], setPages: (pages: AdminPage[]) => void) => (
+    <fieldset className="admin-page-access">
+      <legend>What can this person do?</legend>
+      <div className="admin-page-access-grid">{ADMIN_PAGES.filter((page) => canAccess(me, page.key)).map((page) => (
+        <label key={page.key}><input type="checkbox" checked={pages.includes(page.key)} onChange={() => togglePage(pages, setPages, page.key)} /> {page.label}</label>
+      ))}</div>
+      {accessError && <p className="field-error" role="alert">{accessError}</p>}
+    </fieldset>
+  );
   const closePassword = useCallback(() => setPwFor(null), []);
   const closeEdit = useCallback(() => setEditing(null), []);
 
@@ -70,7 +93,11 @@ export default function UsersPage() {
   const edit = useAct(({ id, body }: { id: number; body: object }) => api<User>(`/admin/users/${id}`, { method: "PATCH", body }), { invalidate: ["users", "orders"], success: "Details saved" });
   const submitEdit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    const body = Object.fromEntries(new FormData(e.currentTarget));
+    const body: Record<string, unknown> = Object.fromEntries(new FormData(e.currentTarget));
+    if (editing!.role === "staff") {
+      if (!editPages.length) { setAccessError("Select at least one page."); return; }
+      body.page_access = editPages;
+    }
     edit.mutate({ id: editing!.id, body }, {
       onSuccess: (saved) => {
         if (saved.id === me.id) useAuth.setState({ user: { ...me, ...saved } });
@@ -81,18 +108,19 @@ export default function UsersPage() {
 
   /** Edit, Password, Deactivate, Delete. Owners cannot change admin accounts, and nobody deactivates or deletes themselves. */
   const actions = (u: Account) => {
-    const manageable = u.role !== "admin" || me.role === "admin";
+    const manageable = me.role === "staff" ? u.role === "staff" || u.role === "customer" : u.role !== "admin" || me.role === "admin";
     return <>
-      {manageable && <button type="button" className="btn sm" aria-label={`Edit ${u.name}`} onClick={() => setEditing(u)}><PencilSimple size={16} aria-hidden="true" /> Edit</button>}
+      {manageable && <button type="button" className="btn sm" aria-label={`Edit ${u.name}`} onClick={() => openEdit(u)}><PencilSimple size={16} aria-hidden="true" /> Edit</button>}
       {manageable && <button type="button" className="btn sm" aria-label={`Change password for ${u.name}`} onClick={() => setPwFor(u)}><Key size={16} aria-hidden="true" /> Password</button>}
-      {u.id !== me.id && <button type="button" className="btn sm" disabled={patch.isPending} onClick={() => patch.mutate({ id: u.id, body: { is_active: !u.is_active } })}>{u.is_active ? "Deactivate" : "Activate"}</button>}
-      {u.id !== me.id && <button type="button" className="btn sm danger" disabled={remove.isPending} aria-label={`Delete ${u.name}`} onClick={() => remove.mutate(u)}><Trash size={16} aria-hidden="true" /></button>}
+      {manageable && u.id !== me.id && <button type="button" className="btn sm" disabled={patch.isPending} onClick={() => patch.mutate({ id: u.id, body: { is_active: !u.is_active } })}>{u.is_active ? "Deactivate" : "Activate"}</button>}
+      {manageable && u.id !== me.id && <button type="button" className="btn sm danger" disabled={remove.isPending} aria-label={`Delete ${u.name}`} onClick={() => remove.mutate(u)}><Trash size={16} aria-hidden="true" /></button>}
     </>;
   };
 
   const submit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    add.mutate(Object.fromEntries(new FormData(e.currentTarget)), { onSuccess: () => setAdding(false) });
+    if (newRole === "staff" && !newPages.length) { setAccessError("Select at least one page."); return; }
+    add.mutate({ ...Object.fromEntries(new FormData(e.currentTarget)), page_access: newRole === "staff" ? newPages : null }, { onSuccess: () => setAdding(false) });
   };
 
   return (
@@ -105,7 +133,7 @@ export default function UsersPage() {
         <button type="button" aria-pressed={tab === "customers"} onClick={() => setTab("customers")}>Customers</button>
         <button type="button" aria-pressed={tab === "team"} onClick={() => setTab("team")}>Team &amp; Access</button>
       </div>
-      <button type="button" className="btn primary admin-add-member" style={{ visibility: tab === "team" ? "visible" : "hidden" }} aria-hidden={tab !== "team"} tabIndex={tab === "team" ? 0 : -1} onClick={() => setAdding(true)}><Plus size={18} aria-hidden="true" /> Add team member</button>
+      <button type="button" className="btn primary admin-add-member" style={{ visibility: tab === "team" ? "visible" : "hidden" }} aria-hidden={tab !== "team"} tabIndex={tab === "team" ? 0 : -1} onClick={() => { setNewRole("staff"); setNewPages([]); setAccessError(""); setAdding(true); }}><Plus size={18} aria-hidden="true" /> Add team member</button>
       </div>
       <div className="card flush">
         {tab === "customers" ? (
@@ -125,11 +153,12 @@ export default function UsersPage() {
             <UserCard key={m.id} user={m} columns={[
               ["Mobile number", <span className="num">{m.phone || "—"}</span>],
               ["Role", <label><span className="sr-only">Role for {m.name}</span>
-                <select className="input" value={m.role} disabled={patch.isPending || m.id === me.id || (m.role === "admin" && me.role !== "admin")}
+                <select className="input" value={m.role} disabled={patch.isPending || m.id === me.id || me.role === "staff" || (m.role === "admin" && me.role !== "admin")}
                   onChange={(e) => patch.mutate({ id: m.id, body: { role: e.target.value } })}>
                   <option value="staff">Staff</option><option value="rider">Rider</option><option value="owner">Owner</option>{(me.role === "admin" || m.role === "admin") && <option value="admin">Admin</option>}
                 </select></label>],
               ["Status", <StatusPill active={m.is_active} />],
+              ["Page access", <span className="admin-access-summary">{m.role === "staff" ? (m.page_access ?? LEGACY_STAFF_PAGES).map((key) => ADMIN_PAGES.find((page) => page.key === key)?.label ?? key).join(", ") : m.role === "rider" ? "Rider dashboard" : m.role === "owner" ? "All except Developer Mode" : "All admin pages"}</span>],
             ]}>{actions(m)}</UserCard>))}</div>
         )}
       </div>
@@ -138,8 +167,10 @@ export default function UsersPage() {
           <form className="stack admin-edit-form" onSubmit={submit}>
             <Field label="Full name">{(p) => <input {...p} className="input" name="name" required data-autofocus />}</Field>
             <Field label="Email">{(p) => <input {...p} className="input" name="email" type="email" required />}</Field>
+            <Field label="Mobile number" help="PH mobile number like 0917 123 4567. Optional.">{(p) => <input {...p} className="input" name="phone" type="tel" inputMode="tel" autoComplete="tel" />}</Field>
             <Field label="Temporary password" help="At least 8 characters. They should change it after first sign-in.">{(p) => <PasswordInput {...p} />}</Field>
-            <Field label="Role">{(p) => <select {...p} className="input" name="role"><option value="staff">Staff</option><option value="rider">Rider</option><option value="owner">Owner</option></select>}</Field>
+            <Field label="Role">{(p) => <select {...p} className="input" name="role" value={newRole} onChange={(e) => { setNewRole(e.target.value as User["role"]); setAccessError(""); }}><option value="staff">Staff</option><option value="rider">Rider</option>{me.role !== "staff" && <option value="owner">Owner</option>}{me.role === "admin" && <option value="admin">Admin</option>}</select>}</Field>
+            {newRole === "staff" && accessChoices(newPages, setNewPages)}
             <div className="admin-form-actions">
               <button type="button" className="btn" onClick={() => setAdding(false)}>Cancel</button>
               <Button className="primary" type="submit" loading={add.isPending}>Add member</Button>
@@ -153,6 +184,7 @@ export default function UsersPage() {
             <Field label="Full name">{(p) => <input {...p} className="input" name="name" defaultValue={editing.name} minLength={2} maxLength={120} required data-autofocus />}</Field>
             <Field label="Mobile number" help="PH mobile number like 0917 123 4567. Leave blank if there is none.">{(p) => <input {...p} className="input" name="phone" type="tel" inputMode="tel" defaultValue={editing.phone} />}</Field>
             <Field label="Email" help="This is what they sign in with.">{(p) => <input {...p} className="input" name="email" type="email" defaultValue={editing.email} required />}</Field>
+            {editing.role === "staff" && accessChoices(editPages, setEditPages)}
             <div className="admin-form-actions">
               <button type="button" className="btn" onClick={closeEdit}>Cancel</button>
               <Button className="primary" type="submit" loading={edit.isPending}>Save changes</Button>

@@ -181,6 +181,42 @@ def make_rider(client, admin, email="r@example.com"):
     return r.json()["id"], {"Authorization": "Bearer " + tok}
 
 
+def test_staff_page_access_is_saved_and_enforced(client, admin):
+    created = client.post("/api/admin/team", headers=admin, json={
+        "name": "Orders Staff", "email": "orders-staff@example.com", "password": "Password123",
+        "phone": "+63 917 123 4567", "role": "staff", "page_access": ["orders"]})
+    assert created.status_code == 201, created.text
+    assert created.json()["phone"] == "09171234567"
+    staff = login(client, "orders-staff@example.com", "Password123")
+    assert client.get("/api/auth/me", headers=staff).json()["page_access"] == ["orders"]
+    assert client.get("/api/orders", headers=staff).status_code == 200
+    assert client.get("/api/admin/stats", headers=staff).status_code == 403
+    assert client.get("/api/admin/reports/weekly", headers=staff).status_code == 403
+    assert client.get("/api/admin/team", headers=staff).status_code == 403
+    assert client.post("/api/products", headers=staff, json={}).status_code == 403
+    updated = client.patch(f"/api/admin/users/{created.json()['id']}", headers=admin,
+                           json={"page_access": ["orders", "reports"]})
+    assert updated.status_code == 200, updated.text
+    assert client.get("/api/admin/reports/weekly", headers=staff).status_code == 200
+
+
+def test_staff_with_users_access_cannot_grant_higher_privileges(client, admin):
+    created = client.post("/api/admin/team", headers=admin, json={
+        "name": "User Staff", "email": "user-staff@example.com", "password": "Password123",
+        "role": "staff", "page_access": ["users"]})
+    assert created.status_code == 201, created.text
+    staff = login(client, "user-staff@example.com", "Password123")
+    assert client.get("/api/admin/team", headers=staff).status_code == 200
+    assert client.post("/api/admin/team", headers=staff, json={
+        "name": "Owner Two", "email": "owner-two@example.com", "password": "Password123",
+        "role": "owner"}).status_code == 403
+    assert client.post("/api/admin/team", headers=staff, json={
+        "name": "More Staff", "email": "more-staff@example.com", "password": "Password123",
+        "role": "staff", "page_access": ["orders"]}).status_code == 403
+    assert client.patch(f"/api/admin/users/{created.json()['id']}", headers=staff,
+                        json={"role": "owner"}).status_code == 403
+
+
 def place(client, customer, payment_method="COD", **kw):
     body = order_body([{"product_id": pid("Ice Tube"), "qty": 10}], payment_method=payment_method, **kw)
     return client.post("/api/orders", json=body, headers=customer).json()
@@ -346,7 +382,8 @@ def test_staff_make_order(client, customer, admin):
     assert len(client.get("/api/orders/mine", headers=customer).json()) == 1
     admin_id = client.get("/api/auth/me", headers=admin).json()["id"]
     assert make(admin, customer_id=admin_id).status_code == 400
-    assert f"Made order #{walk_in.json()['id']}" in client.get("/api/admin/activity", headers=admin).text
+    activity = client.get("/api/admin/activity", headers=admin).text
+    assert "Made order FRP-" in activity and f"-{walk_in.json()['id']:06d}" in activity
 
 
 def test_staff_make_order_assigns_rider_atomically(client, admin):

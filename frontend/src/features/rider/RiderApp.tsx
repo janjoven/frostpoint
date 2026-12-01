@@ -4,7 +4,7 @@ import { FormEvent, useLayoutEffect, useState } from "react";
 import { Button, Empty, ErrorState, Field, Logo, LogoName, Modal, Skeleton, StatusBadge } from "../../components/ui";
 import { api } from "../../lib/api";
 import { MOCK_MODE } from "../../lib/mockMode";
-import { fmtDateTime, PAY_LABEL, peso } from "../../lib/format";
+import { fmtDateTime, orderRef, PAY_LABEL, peso } from "../../lib/format";
 import { useRiderGps } from "../../lib/gps";
 import { useAct } from "../../lib/hooks";
 import { canStartDelivery, groupRiderJobs } from "../../lib/riderJobs";
@@ -12,7 +12,7 @@ import { directionsLink } from "../../lib/track";
 import { useAuth } from "../../store";
 
 type Job = {
-  id: number; status: string; receiver_name: string; phone: string; address: string; location: string; notes: string;
+  id: number; created_at: string; status: string; receiver_name: string; phone: string; address: string; location: string; notes: string;
   dest_lat: number | null; dest_lng: number | null; schedule_at: string | null; payment_method: string; payment_status: string; cash_to_collect: string; accepted_at: string | null;
   items: { name: string; qty: number }[];
 };
@@ -33,7 +33,7 @@ const mapsLink = (job: Job) => job.dest_lat != null && job.dest_lng != null
 function DeliveredDialog({ job, onClose }: { job: Job; onClose: () => void }) {
   const cash = Number(job.cash_to_collect) > 0;
   const [fileError, setFileError] = useState("");
-  const done = useAct((form: FormData) => api(`/rider/orders/${job.id}/delivered`, { form }), { invalidate: ["rider-orders"], success: `Order #${job.id} delivered` });
+  const done = useAct((form: FormData) => api(`/rider/orders/${job.id}/delivered`, { form }), { invalidate: ["rider-orders"], success: `Order ${orderRef(job)} delivered` });
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
@@ -49,7 +49,7 @@ function DeliveredDialog({ job, onClose }: { job: Job; onClose: () => void }) {
   return (
     <Modal title="Complete delivery" onClose={onClose}>
       <form className="rider-complete-form" onSubmit={submit}>
-        <div className="rider-complete-order"><strong>Order #{job.id}</strong><span className="muted">{job.receiver_name}</span></div>
+        <div className="rider-complete-order"><strong>Order {orderRef(job)}</strong><span className="muted">{job.receiver_name}</span></div>
         {cash ? <label className="rider-collection-confirm"><input type="checkbox" name="cash_collected" required /><span>I collected <strong className="num">{peso(job.cash_to_collect)}</strong> in cash from the customer.</span></label> : <p className="muted rider-complete-copy">Confirm that the order has been handed to the customer.</p>}
         <Field label="Delivery photo (optional)" error={fileError} help="JPG, PNG or WebP, up to 5 MB. The customer can view this photo.">{(props) => <input {...props} className="input rider-proof-file" type="file" name="file" accept="image/jpeg,image/png,image/webp" capture="environment" onChange={() => setFileError("")} />}</Field>
         <div className="rider-complete-actions"><Button className="primary" type="submit" loading={done.isPending}><CheckCircle size={18} weight="fill" aria-hidden="true" /> Confirm delivery</Button><button type="button" className="btn ghost" disabled={done.isPending} onClick={onClose}>Go back</button></div>
@@ -66,8 +66,8 @@ function JobCard({ job, onDeliver }: { job: Job; onDeliver: () => void }) {
   const ready = canStartDelivery(job.status);
   const busy = accept.isPending || start.isPending;
   return (
-    <article className={`card rider-job${out ? " rider-job-on-road" : ""}`} aria-label={`Delivery order ${job.id}`}>
-      <header className="rider-job-header"><strong>Order #{job.id}</strong><StatusBadge status={job.status} /></header>
+    <article className={`card rider-job${out ? " rider-job-on-road" : ""}`} aria-label={`Delivery order ${orderRef(job)}`}>
+      <header className="rider-job-header"><strong>Order {orderRef(job)}</strong><StatusBadge status={job.status} /></header>
       <div className="rider-recipient"><h2>{job.receiver_name}</h2><span className="muted">{job.phone}</span></div>
       <div className="rider-address"><MapPinLine size={20} aria-hidden="true" /><div><p>{job.address || "Address not provided"}</p><small className="muted">{job.location}</small></div></div>
       {job.schedule_at && <div className="rider-schedule"><Clock size={16} aria-hidden="true" /><span>Requested for {fmtDateTime(job.schedule_at)}</span></div>}

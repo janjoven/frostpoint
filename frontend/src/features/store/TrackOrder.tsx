@@ -6,7 +6,7 @@ import { OrderSteps } from "../../components/OrderSteps";
 import { ProofImage } from "../../components/ProofImage";
 import { ErrorState, Skeleton, StatusBadge } from "../../components/ui";
 import { api } from "../../lib/api";
-import { PAY_LABEL, PAY_TONE, fmtDateTime, isOpen, peso } from "../../lib/format";
+import { PAY_LABEL, PAY_TONE, fmtDateTime, isOpen, orderRef, peso } from "../../lib/format";
 import { ago, distText, etaText } from "../../lib/track";
 import { useAuth } from "../../store";
 
@@ -50,7 +50,7 @@ export default function TrackOrder() {
   return (
     <div className="stack" style={{ maxWidth: 640, margin: "0 auto" }}>
       <Link to="/orders" className="row" style={{ gap: 4 }}><CaretLeft size={18} aria-hidden="true" /> My orders</Link>
-      <div className="row spread"><h1>Order #{o.id}</h1><StatusBadge status={o.status} /></div>
+      <div className="row spread"><h1>Order {orderRef(o)}</h1><StatusBadge status={o.status} /></div>
       <small className="muted">{fmtDateTime(o.created_at)} · {o.mode}</small>
 
       {out && (

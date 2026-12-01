@@ -4,7 +4,7 @@ import { FormEvent, useId, useState } from "react";
 import { Stepper } from "../../components/Stepper";
 import { Button, ErrorState, Field, Modal, Skeleton } from "../../components/ui";
 import { api } from "../../lib/api";
-import { PAY_NAME, PH_MOBILE, availablePayments, cleanPhone, pesoFixed, toLocalInput } from "../../lib/format";
+import { PAY_NAME, PH_MOBILE, availablePayments, cleanPhone, orderRef, pesoFixed, toLocalInput } from "../../lib/format";
 import { useAct } from "../../lib/hooks";
 import type { Product } from "../../store";
 import { useOrderRiders } from "./OrderParts";
@@ -64,8 +64,8 @@ export function NewOrderModal({ onClose }: { onClose: () => void }) {
   const fee = total?.delivery_fee ?? initialFee;
   const grandTotal = total?.total ?? initialFee;
 
-  const create = useAct((body: object) => api<{ id: number }>("/admin/orders", { body }), {
-    invalidate: ["orders", "stats", "products", "users", "quote"], success: (order) => `Order #${order.id} created`,
+  const create = useAct((body: object) => api<{ id: number; created_at: string }>("/admin/orders", { body }), {
+    invalidate: ["orders", "stats", "products", "users", "quote"], success: (order) => `Order ${orderRef(order)} created`,
   });
 
   const fillCustomer = (value: string) => {
