@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from .. import models, schemas
 from ..config import settings
 from ..db import get_db
-from ..deps import current_user, staff_up
+from ..deps import current_user, has_page, staff_up
 from ..services.core import get_settings, known_locations, log
 from ..services.uploads import store_upload
 
@@ -230,6 +230,8 @@ def locations(db: Session = Depends(get_db)):
 @router.get("/settings")
 def public_settings(user=Depends(current_user), db: Session = Depends(get_db)):
     s = get_settings(db)
+    if user.role == "staff" and not has_page(user, "settings"):
+        raise HTTPException(403, "Insufficient permissions")
     if user.role in ("customer", "rider"):
         keys = ("free_delivery_threshold", "gcash_number", "gcash_name", "maya_number", "maya_name", "bank_details")
         return {k: s[k] for k in keys}

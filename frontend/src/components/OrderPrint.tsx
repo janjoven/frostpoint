@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
-import { fmtDateTime, PAY_LABEL, peso } from "../lib/format";
+import { fmtDateTime, orderRef, PAY_LABEL, peso } from "../lib/format";
 import { Logo, LogoName } from "./ui";
 
 export type PrintableOrder = {
@@ -18,7 +18,7 @@ export function OrderPrint({ order, onClose, onError }: { order: PrintableOrder;
   useEffect(() => {
     let cancelled = false;
     const title = document.title;
-    document.title = `Frostpoint-order-${order.id}`;
+    document.title = `Frostpoint-order-${orderRef(order)}`;
     const afterPrint = () => onClose();
     window.addEventListener("afterprint", afterPrint);
     const images = Array.from(ref.current?.querySelectorAll("img") ?? []);
@@ -35,7 +35,7 @@ export function OrderPrint({ order, onClose, onError }: { order: PrintableOrder;
     <div id="order-print-root" ref={ref}>
       <header className="order-print-header">
         <div className="brand"><Logo /><LogoName /></div>
-        <div><h1>Order summary</h1><p>Order #{order.id}</p></div>
+        <div><h1>Order summary</h1><p>Order {orderRef(order)}</p></div>
       </header>
       <div className="order-print-info">
         <section><h2>Order details</h2><p><strong>Placed:</strong> {fmtDateTime(order.created_at)}</p><p><strong>Status:</strong> {order.status}</p><p><strong>Method:</strong> {order.mode === "pickup" ? "Pickup" : "Delivery"}</p>{order.schedule_at && <p><strong>Scheduled:</strong> {fmtDateTime(order.schedule_at)}</p>}</section>

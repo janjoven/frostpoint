@@ -7,7 +7,7 @@ import { PinPicker } from "../../components/PinPicker";
 import { Stepper } from "../../components/Stepper";
 import { Button, Field, Skeleton } from "../../components/ui";
 import { api } from "../../lib/api";
-import { PAY_NAME, PH_MOBILE, availablePayments, cleanPhone, peso, toLocalInput } from "../../lib/format";
+import { PAY_NAME, PH_MOBILE, availablePayments, cleanPhone, orderRef, peso, toLocalInput } from "../../lib/format";
 import { ask, toast, useAuth, useCart } from "../../store";
 import { useCartLines } from "./Cart";
 
@@ -108,7 +108,7 @@ export default function Checkout() {
           .then(() => qc.invalidateQueries({ queryKey: ["addresses"] }))
           .catch((x) => toast(`Address not saved: ${x.message}`));
       }
-      const o = await api("/orders", { body: {
+      const o = await api<{ id: number; created_at: string }>("/orders", { body: {
         items: lines, mode, location, receiver_name: f.receiver_name, phone: cleanPhone(f.phone), address,
         dest_lat: mode === "delivery" ? pin?.lat ?? null : null, dest_lng: mode === "delivery" ? pin?.lng ?? null : null,
         schedule_at: schedule ? schedule.toISOString() : null, payment_method: pay, payment_ref: f.payment_ref ?? "", notes: f.notes,
@@ -120,7 +120,7 @@ export default function Checkout() {
       clear();
       qc.invalidateQueries({ queryKey: ["my-orders"] });
       qc.invalidateQueries({ queryKey: ["products"] });
-      toast(`Order #${o.id} placed!`);
+      toast(`Order ${orderRef(o)} placed!`);
       nav("/orders", { replace: true });
     } catch (x) {
       toast((x as Error).message);

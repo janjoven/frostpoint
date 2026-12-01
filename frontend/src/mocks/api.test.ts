@@ -60,6 +60,17 @@ describe("frontend mock workflow", () => {
     expect((await mockRequest("/support/mine")).at(-1).body).toBe("Your delivery is scheduled.");
   });
 
+  it("limits new staff members to their selected pages", async () => {
+    switchMockRole("admin");
+    const member = await mockRequest("/admin/team", { body: { name: "Orders Staff", email: "orders-staff@example.com", phone: "09171234567", password: "Password123", role: "staff", page_access: ["orders"] } });
+    expect(member.phone).toBe("09171234567");
+    await mockRequest("/auth/login", { body: { email: "orders-staff@example.com", password: "Password123" } });
+    expect((await mockRequest("/auth/me")).page_access).toEqual(["orders"]);
+    expect(await mockRequest("/orders")).toHaveLength(36);
+    await expect(mockRequest("/admin/stats")).rejects.toMatchObject({ status: 403 });
+    await expect(mockRequest("/admin/reports/weekly")).rejects.toMatchObject({ status: 403 });
+  });
+
   it("supports guests and rejects unknown routes without a network fallback", async () => {
     switchMockRole("guest");
     expect(mockUser()).toBeNull();

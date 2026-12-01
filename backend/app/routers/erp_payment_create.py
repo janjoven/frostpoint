@@ -83,7 +83,7 @@ class PaymentCreate(Input):
 
 
 router = APIRouter(prefix="/api/admin/erp/payment-orders", tags=["ERP payment request creation"],
-                   dependencies=[Depends(require_roles("admin")), Depends(no_cache)])
+                   dependencies=[Depends(require_roles("admin", "owner")), Depends(no_cache)])
 
 
 @router.get("/capabilities")

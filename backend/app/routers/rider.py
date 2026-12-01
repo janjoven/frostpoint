@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from .. import models, schemas
 from ..db import get_db
 from ..deps import require_roles
-from ..services.core import TRANSITIONS, change_status, log, rider_order_out
+from ..services.core import TRANSITIONS, change_status, log, order_reference, rider_order_out
 from ..services.uploads import store_upload
 
 router = APIRouter(prefix="/api/rider", tags=["rider"])
@@ -57,7 +57,7 @@ def start(oid: int, user=Depends(rider_only), db: Session = Depends(get_db)):
     if o.rider_accepted_at is None:
         o.rider_accepted_at = datetime.now(timezone.utc)
     change_status(db, o, "Out for Delivery", "", user)
-    log(db, user, "Edited", "order", f"Order #{o.id} out for delivery with {user.name}",
+    log(db, user, "Edited", "order", f"Order {order_reference(o)} out for delivery with {user.name}",
         {"before": {"status": "Preparing"}, "after": {"status": "Out for Delivery"}})
     db.commit()
     return rider_order_out(o)
@@ -87,7 +87,7 @@ async def delivered(oid: int, cash_collected: bool = Form(False), file: UploadFi
     if file is not None and file.filename:
         o.delivery_proof_path = await store_upload(file, f"delivery-{o.id}", allow_pdf=False)
     change_status(db, o, "Delivered Successfully", "", user)
-    log(db, user, "Edited", "order", f"Order #{o.id} delivered by {user.name}",
+    log(db, user, "Edited", "order", f"Order {order_reference(o)} delivered by {user.name}",
         {"before": {"status": "Out for Delivery"}, "after": {"status": "Delivered Successfully"}})
     db.commit()
     return rider_order_out(o)

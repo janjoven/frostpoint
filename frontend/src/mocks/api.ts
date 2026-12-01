@@ -1,4 +1,5 @@
 import type { Product, User } from "../store";
+import { ADMIN_PAGES, canAccess, type AdminPage } from "../lib/adminAccess";
 import type { Order } from "../features/admin/OrderParts";
 
 type Row = Record<string, any>;
@@ -130,6 +131,7 @@ function report(period = "monthly") {
 async function saveMockProductImage(path: string, method: string | undefined, form: FormData) {
   const user = mockUser();
   if (!user) fail("Choose a demo role or sign in", 401);
+  if (user.role === "staff" && !canAccess(user, "products")) fail("Insufficient permissions", 403);
   if (!["admin", "owner", "staff"].includes(user.role)) fail("Staff access required", 403);
   const fields = form.get("fields");
   const image = form.get("image");
@@ -175,7 +177,7 @@ function handle(path: string, opts: { method?: string; body?: unknown; form?: Fo
     let account = db.users.find((u) => u.email.toLowerCase() === String(b.email).toLowerCase());
     if (p.endsWith("register")) {
       if (account) fail("This email is already registered in the demo");
-      account = { id: nextId(db.users), email: b.email, name: b.name, role: "customer", phone: b.phone, address: b.address, is_active: true, created_at: iso() };
+      account = { id: nextId(db.users), email: b.email, name: b.name, role: "customer", phone: b.phone, address: b.address, page_access: null, is_active: true, created_at: iso() };
       db.users.push(account);
     }
     if (!account) fail("Use a demo email or the role switcher. Any password works in mock mode.", 401);
@@ -186,6 +188,20 @@ function handle(path: string, opts: { method?: string; body?: unknown; form?: Fo
   if (p === "/locations") return [...new Set([...db.iceRates, ...db.fixedRates].map((r) => r.location))];
   if (p === "/products" && method === "GET") return db.products.filter((p) => q.get("all") === "true" || p.is_active);
   if (!user) fail("Choose a demo role or sign in", 401);
+  if (user.role === "staff") {
+    let page: AdminPage | null = null;
+    if (p === "/admin/stats") page = "dashboard";
+    else if (p.startsWith("/admin/reports/")) page = "reports";
+    else if (p.startsWith("/admin/team") || p.startsWith("/admin/users") || p === "/admin/activity") page = p === "/admin/activity" ? "activity" : "users";
+    else if (p === "/admin/customers") { if (!canAccess(user, "users") && !canAccess(user, "orders")) fail("Insufficient permissions", 403); }
+    else if (p.startsWith("/admin/orders") || p === "/orders" || p.startsWith("/orders/") || p === "/riders") page = "orders";
+    else if (p.startsWith("/admin/announcements")) page = "broadcast";
+    else if (p.startsWith("/support/threads") || p.startsWith("/support/messages")) page = "support";
+    else if (p === "/settings" || p.startsWith("/rates/")) page = "settings";
+    else if (p.startsWith("/products") && method !== "GET") page = "products";
+    else if (p.startsWith("/admin/erp/")) fail("Insufficient permissions", 403);
+    if (page && !canAccess(user, page)) fail("Insufficient permissions", 403);
+  }
   if (p === "/settings") { if (method === "PUT") Object.assign(db.settings, b); return db.settings; }
   if (p === "/quote") return quote(b);
   if ((p === "/orders" || p === "/admin/orders") && method === "POST") {
@@ -233,6 +249,22 @@ function handle(path: string, opts: { method?: string; body?: unknown; form?: Fo
   }
   if (p === "/admin/customers") return db.users.filter((u) => u.role === "customer").map((u) => { const orders = db.orders.filter((o) => o.customer_id === u.id); return { ...u, orders: orders.length, spent: sum(orders, "total") }; });
   if (p === "/admin/team" && method === "GET") return db.users.filter((u) => u.role !== "customer");
+  if (p === "/admin/team" && method === "POST") {
+    if (user.role === "staff" && b.role !== "staff") fail("Staff can only create staff members", 403);
+    if (b.role === "admin" && user.role !== "admin") fail("Only an admin can create admins", 403);
+    if (b.role === "staff") {
+      const pages = b.page_access as AdminPage[] | undefined;
+      if (!Array.isArray(pages) || !pages.length || pages.some((page) => !ADMIN_PAGES.some((item) => item.key === page))) fail("Select at least one valid page", 422);
+      if (user.role === "staff" && pages.some((page) => !canAccess(user, page))) fail("Cannot grant access to pages you cannot use", 403);
+    }
+  }
+  const editedUser = p.match(/^\/admin\/users\/(\d+)$/);
+  if (editedUser && method !== "GET") {
+    const target = db.users.find((account) => account.id === Number(editedUser[1])) ?? fail("Demo user not found", 404);
+    if (user.role === "staff" && !["staff", "customer"].includes(target.role)) fail("Staff cannot manage other roles", 403);
+    if (user.role === "staff" && b.role && b.role !== target.role) fail("Staff cannot change roles", 403);
+    if (b.page_access && (target.role !== "staff" || (b.page_access as AdminPage[]).some((page) => !canAccess(user, page)))) fail("Invalid page access", 403);
+  }
   if (/^\/admin\/users\/\d+\/password$/.test(p) && method === "PUT") return; // mock mode keeps no passwords
   if (p === "/admin/activity") return db.activity.filter((a) => (!q.get("action") || a.action === q.get("action")) && (!q.get("q") || `${a.description} ${a.user_name}`.toLowerCase().includes(q.get("q")!.toLowerCase())) && (!q.get("since") || a.created_at >= q.get("since")!) && (!q.get("until") || a.created_at <= q.get("until")!));
   if (p === "/support/mine/unread") return { unread: 1 };

@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { NEXT, PH_MOBILE, availablePayments, canSendProof, cleanPhone, isOpen, peso } from "./format";
+import { NEXT, PH_MOBILE, availablePayments, canSendProof, cleanPhone, isOpen, orderRef, peso } from "./format";
+
+it("formats order references using the Manila creation year", () => {
+  expect(orderRef({ id: 1, created_at: "2025-12-31T16:30:00Z" })).toBe("FRP-2026-000001");
+  expect(orderRef({ id: 1036, created_at: "2026-11-11T02:00:00Z" })).toBe("FRP-2026-001036");
+});
 
 describe("format", () => {
   it("formats pesos", () => {

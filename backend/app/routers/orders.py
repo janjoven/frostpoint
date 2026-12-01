@@ -10,8 +10,8 @@ from sqlalchemy.orm import Session
 from .. import models, schemas
 from ..config import settings
 from ..db import get_db
-from ..deps import current_user, staff_up
-from ..services.core import (assign_rider, change_status, log, order_out, place_order, quote,
+from ..deps import current_user, has_page, staff_up
+from ..services.core import (assign_rider, change_status, log, order_out, order_reference, place_order, quote,
                              set_payment_status)
 from ..services import routing
 from ..services.uploads import store_upload
@@ -50,7 +50,7 @@ def all_orders(status: str | None = None, user=Depends(staff_up), db: Session = 
 def _get_visible(db: Session, user: models.Account, oid: int) -> models.Order:
     """Staff see every order, customers only their own. Riders have their own endpoints (/api/rider)."""
     o = db.get(models.Order, oid)
-    if not o or (user.role not in STAFF_ROLES and (user.role != "customer" or o.customer_id != user.id)):
+    if not o or (user.role in STAFF_ROLES and not has_page(user, "orders")) or (user.role not in STAFF_ROLES and (user.role != "customer" or o.customer_id != user.id)):
         raise HTTPException(404, "Order not found")
     return o
 
@@ -66,7 +66,7 @@ def set_status(oid: int, data: schemas.StatusIn, user=Depends(staff_up), db: Ses
     before = o.status
     change_status(db, o, data.status, data.reason, user)
     log(db, user, "Approved" if data.status != "Cancelled" else "Rejected", "order",
-        f"Order #{o.id}: {before} → {data.status}", {"before": {"status": before}, "after": {"status": data.status}})
+        f"Order {order_reference(o)}: {before} → {data.status}", {"before": {"status": before}, "after": {"status": data.status}})
     db.commit()
     return order_out(o)
 
@@ -76,7 +76,7 @@ def set_payment(oid: int, data: schemas.PaymentIn, user=Depends(staff_up), db: S
     o = _get_visible(db, user, oid)
     before = o.payment_status
     set_payment_status(o, data.payment_status)
-    log(db, user, "Approved", "order", f"Order #{o.id} payment: {before} → {o.payment_status}",
+    log(db, user, "Approved", "order", f"Order {order_reference(o)} payment: {before} → {o.payment_status}",
         {"before": {"payment_status": before}, "after": {"payment_status": o.payment_status}})
     db.commit()
     return order_out(o)
@@ -87,7 +87,7 @@ def set_schedule(oid: int, data: schemas.ScheduleIn, user=Depends(staff_up), db:
     o = _get_visible(db, user, oid)
     before = o.schedule_at.isoformat() if o.schedule_at else None
     o.schedule_at = data.schedule_at
-    log(db, user, "Edited", "order", f"Order #{o.id} rescheduled",
+    log(db, user, "Edited", "order", f"Order {order_reference(o)} rescheduled",
         {"before": {"schedule_at": before}, "after": {"schedule_at": data.schedule_at.isoformat()}})
     db.commit()
     return order_out(o)
@@ -96,7 +96,7 @@ def set_schedule(oid: int, data: schemas.ScheduleIn, user=Depends(staff_up), db:
 @router.delete("/orders/{oid}", status_code=204)
 def delete_order(oid: int, user=Depends(staff_up), db: Session = Depends(get_db)):
     o = _get_visible(db, user, oid)
-    log(db, user, "Deleted", "order", f"Deleted order #{o.id}",
+    log(db, user, "Deleted", "order", f"Deleted order {order_reference(o)}",
         {"before": {"status": o.status, "total": str(o.total)}})
     db.delete(o)
     db.commit()
@@ -126,7 +126,7 @@ def set_rider(oid: int, data: schemas.RiderAssignIn, user=Depends(staff_up), db:
     before = o.rider.name if o.rider else None
     assign_rider(db, o, data.rider_id)
     after = o.rider.name if o.rider else None
-    log(db, user, "Edited", "order", f"Order #{o.id} rider: {before or 'none'} → {after or 'none'}",
+    log(db, user, "Edited", "order", f"Order {order_reference(o)} rider: {before or 'none'} → {after or 'none'}",
         {"before": {"rider": before}, "after": {"rider": after}})
     db.commit()
     db.refresh(o)

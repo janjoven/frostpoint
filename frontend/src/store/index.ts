@@ -1,12 +1,13 @@
 import { create } from "zustand";
 import { api, markSession, setToken } from "../lib/api";
 import { MOCK_MODE } from "../lib/mockMode";
+import { adminHome, type AdminPage } from "../lib/adminAccess";
 
-export type User = { id: number; email: string; name: string; role: "customer" | "staff" | "owner" | "admin" | "rider"; phone: string; address: string };
+export type User = { id: number; email: string; name: string; role: "customer" | "staff" | "owner" | "admin" | "rider"; phone: string; address: string; page_access?: AdminPage[] | null };
 export const isStaff = (u?: User | null) => !!u && ["staff", "owner", "admin"].includes(u.role);
 export const isRider = (u?: User | null) => u?.role === "rider";
 /** Where each kind of account lands after signing in. */
-export const homePath = (u?: User | null) => (isStaff(u) ? "/admin" : isRider(u) ? "/rider" : "/");
+export const homePath = (u?: User | null) => (u && isStaff(u) ? adminHome(u) : isRider(u) ? "/rider" : "/");
 
 type AuthState = {
   user: User | null;

@@ -4,8 +4,10 @@ import { ReactNode, Suspense, lazy, useEffect, useLayoutEffect, useRef, useState
 import { NavLink, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { Logo, LogoName, Skeleton } from "../../components/ui";
 import { api } from "../../lib/api";
+import { adminHome, canAccess, type AdminPage } from "../../lib/adminAccess";
 import { UI_EDITOR_MODE } from "../../lib/mockMode";
 import { useAuth } from "../../store";
+import OrderReminder from "./OrderReminder";
 
 const Dashboard = lazy(() => import("./Dashboard"));
 const Products = lazy(() => import("./Products"));
@@ -19,18 +21,18 @@ const Activity = lazy(() => import("./Activity"));
 const AMLNetwork = lazy(() => import("./AMLNetwork"));
 const DeveloperSettings = UI_EDITOR_MODE ? lazy(() => import("../../devtools/DeveloperSettings")) : null;
 
-type Item = { to: string; label: string; icon: ReactNode; owner?: boolean };
+type Item = { to: string; label: string; icon: ReactNode; page?: AdminPage; owner?: boolean };
 const ITEMS: Item[] = [
-  { to: "", label: "Dashboard", icon: <House size={22} aria-hidden="true" /> },
-  { to: "orders", label: "Orders", icon: <Receipt size={22} aria-hidden="true" /> },
-  { to: "products", label: "Products", icon: <Package size={22} aria-hidden="true" /> },
-  { to: "support", label: "Support", icon: <Headset size={22} aria-hidden="true" /> },
-  { to: "reports", label: "Reports", icon: <ChartLine size={22} aria-hidden="true" /> },
-  { to: "aml-network", label: "AML Network", icon: <Graph size={22} aria-hidden="true" /> },
-  { to: "users", label: "Users", icon: <UsersIcon size={22} aria-hidden="true" />, owner: true },
-  { to: "broadcast", label: "Broadcast", icon: <Megaphone size={22} aria-hidden="true" /> },
-  { to: "settings", label: "Settings", icon: <Gear size={22} aria-hidden="true" /> },
-  { to: "activity", label: "Activity Log", icon: <ClockCounterClockwise size={22} aria-hidden="true" />, owner: true },
+  { to: "", label: "Dashboard", icon: <House size={22} aria-hidden="true" />, page: "dashboard" },
+  { to: "orders", label: "Orders", icon: <Receipt size={22} aria-hidden="true" />, page: "orders" },
+  { to: "products", label: "Products", icon: <Package size={22} aria-hidden="true" />, page: "products" },
+  { to: "support", label: "Support", icon: <Headset size={22} aria-hidden="true" />, page: "support" },
+  { to: "reports", label: "Reports", icon: <ChartLine size={22} aria-hidden="true" />, page: "reports" },
+  { to: "aml-network", label: "AML Network", icon: <Graph size={22} aria-hidden="true" />, owner: true },
+  { to: "users", label: "Users", icon: <UsersIcon size={22} aria-hidden="true" />, page: "users" },
+  { to: "broadcast", label: "Broadcast", icon: <Megaphone size={22} aria-hidden="true" />, page: "broadcast" },
+  { to: "settings", label: "Settings", icon: <Gear size={22} aria-hidden="true" />, page: "settings" },
+  { to: "activity", label: "Activity Log", icon: <ClockCounterClockwise size={22} aria-hidden="true" />, page: "activity" },
 ];
 const DESKTOP = "(min-width: 1024px)";
 
@@ -43,9 +45,9 @@ export default function AdminApp() {
   const [desktop, setDesktop] = useState(() => window.matchMedia(DESKTOP).matches);
   const sidebar = useRef<HTMLElement>(null);
   const loc = useLocation();
-  const items: Item[] = ITEMS.filter((i) => !i.owner || user!.role !== "staff");
+  const items: Item[] = ITEMS.filter((i) => i.page ? canAccess(user!, i.page) : user!.role !== "staff");
   if (UI_EDITOR_MODE && user?.role === "admin") items.push({ to: "developer-mode", label: "Developer Mode", icon: <Code size={22} aria-hidden="true" /> });
-  const stats = useQuery({ queryKey: ["stats"], queryFn: () => api("/admin/stats"), refetchInterval: 30_000 });
+  const stats = useQuery({ queryKey: ["stats"], queryFn: () => api("/admin/stats"), refetchInterval: 30_000, enabled: canAccess(user!, "dashboard") });
   const unread = stats.data?.unread_support ?? 0;
   useLayoutEffect(() => {
     setMobileOpen(false);
@@ -114,20 +116,21 @@ export default function AdminApp() {
           <span className="brand"><Logo /><LogoName /></span>
         </header>
         <main id="main" tabIndex={-1} className="main" style={{ outline: "none" }}>
+          <OrderReminder />
           <Suspense fallback={<div className="stack"><Skeleton h={40} w="40%" /><Skeleton h={120} /><Skeleton h={240} /></div>}>
             <Routes>
-              <Route index element={<Dashboard />} />
-              <Route path="orders" element={<Orders />} />
-              <Route path="products" element={<Products />} />
-              <Route path="reports" element={<Reports />} />
-              <Route path="aml-network/*" element={<AMLNetwork />} />
-              <Route path="users" element={user!.role === "staff" ? <Navigate to="/admin" replace /> : <UsersPage />} />
-              <Route path="broadcast" element={<Broadcast />} />
-              <Route path="settings" element={<SettingsPage />} />
-              <Route path="support" element={<Support />} />
-              <Route path="activity" element={user!.role === "staff" ? <Navigate to="/admin" replace /> : <Activity />} />
+              <Route index element={canAccess(user!, "dashboard") ? <Dashboard /> : <Navigate to={adminHome(user!)} replace />} />
+              <Route path="orders" element={canAccess(user!, "orders") ? <Orders /> : <Navigate to={adminHome(user!)} replace />} />
+              <Route path="products" element={canAccess(user!, "products") ? <Products /> : <Navigate to={adminHome(user!)} replace />} />
+              <Route path="reports" element={canAccess(user!, "reports") ? <Reports /> : <Navigate to={adminHome(user!)} replace />} />
+              <Route path="aml-network/*" element={user!.role !== "staff" ? <AMLNetwork /> : <Navigate to={adminHome(user!)} replace />} />
+              <Route path="users" element={canAccess(user!, "users") ? <UsersPage /> : <Navigate to={adminHome(user!)} replace />} />
+              <Route path="broadcast" element={canAccess(user!, "broadcast") ? <Broadcast /> : <Navigate to={adminHome(user!)} replace />} />
+              <Route path="settings" element={canAccess(user!, "settings") ? <SettingsPage /> : <Navigate to={adminHome(user!)} replace />} />
+              <Route path="support" element={canAccess(user!, "support") ? <Support /> : <Navigate to={adminHome(user!)} replace />} />
+              <Route path="activity" element={canAccess(user!, "activity") ? <Activity /> : <Navigate to={adminHome(user!)} replace />} />
               {DeveloperSettings && <Route path="developer-mode" element={user!.role === "admin" ? <DeveloperSettings /> : <Navigate to="/admin" replace />} />}
-              <Route path="*" element={<Navigate to="/admin" replace />} />
+              <Route path="*" element={<Navigate to={adminHome(user!)} replace />} />
             </Routes>
           </Suspense>
         </main>

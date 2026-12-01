@@ -5,6 +5,9 @@ export const pesoFixed = (amount: number | string) =>
   "₱" + Number(amount).toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 const TZ = "Asia/Manila";
+/** Human-facing order reference. The numeric ID remains the API and database key. */
+export const orderRef = (order: { id: number; created_at: string }) =>
+  `FRP-${new Intl.DateTimeFormat("en", { year: "numeric", timeZone: TZ }).format(new Date(order.created_at))}-${String(order.id).padStart(6, "0")}`;
 export const fmtDate = (iso?: string | null) =>
   iso ? new Date(iso).toLocaleDateString("en-PH", { timeZone: TZ, month: "short", day: "numeric", year: "numeric" }) : "—";
 export const fmtDateTime = (iso?: string | null) =>

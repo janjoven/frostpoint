@@ -6,7 +6,7 @@ import { OrderPrint, type PrintableOrder } from "../../components/OrderPrint";
 import { OrderSteps } from "../../components/OrderSteps";
 import { Empty, ErrorState, Skeleton, StatusBadge } from "../../components/ui";
 import { api } from "../../lib/api";
-import { PAY_LABEL, PAY_TONE, canSendProof, fmtDateTime, isOpen, peso } from "../../lib/format";
+import { PAY_LABEL, PAY_TONE, canSendProof, fmtDateTime, isOpen, orderRef, peso } from "../../lib/format";
 import { useAct } from "../../lib/hooks";
 import { toast, useAuth } from "../../store";
 
@@ -20,13 +20,13 @@ type Order = {
 const TABS = [["active", "Active"], ["history", "History"], ["payments", "Payments"]] as const;
 type Tab = (typeof TABS)[number][0];
 
-function ProofUpload({ id, secondary = false }: { id: number; secondary?: boolean }) {
+function ProofUpload({ id, reference, secondary = false }: { id: number; reference: string; secondary?: boolean }) {
   const ref = useRef<HTMLInputElement>(null);
   const up = useAct((file: File) => { const form = new FormData(); form.append("file", file); return api(`/orders/${id}/proof`, { form }); }, { invalidate: ["my-orders"], success: "Proof sent. We will confirm your payment shortly." });
   return (
     <>
       <input ref={ref} type="file" hidden accept="image/jpeg,image/png,image/webp,application/pdf" onChange={(e) => e.target.files?.[0] && up.mutate(e.target.files[0])} />
-      <button className={`btn sm${secondary ? "" : " primary"}`} aria-label={`Send payment proof for order ${id}`} disabled={up.isPending} onClick={() => ref.current?.click()}><UploadSimple size={16} aria-hidden="true" /> {up.isPending ? "Sending…" : "Send proof"}</button>
+      <button className={`btn sm${secondary ? "" : " primary"}`} aria-label={`Send payment proof for order ${reference}`} disabled={up.isPending} onClick={() => ref.current?.click()}><UploadSimple size={16} aria-hidden="true" /> {up.isPending ? "Sending…" : "Send proof"}</button>
     </>
   );
 }
@@ -47,10 +47,10 @@ function Payments({ orders }: { orders: Order[] }) {
         <div className="card"><small className="muted">Paid</small><strong className="num">{peso(paid)}</strong></div>
       </div>
       {orders.map((o) => (
-        <article className="card order-card" aria-label={`Payment for order ${o.id}`} key={o.id}>
-          <div className="row spread"><strong>Order #{o.id}</strong>{o.status === "Cancelled" ? <span className="badge bad">Cancelled</span> : <PayTag o={o} />}</div>
+        <article className="card order-card" aria-label={`Payment for order ${orderRef(o)}`} key={o.id}>
+          <div className="row spread"><strong>Order {orderRef(o)}</strong>{o.status === "Cancelled" ? <span className="badge bad">Cancelled</span> : <PayTag o={o} />}</div>
           <div className="row spread"><small className="muted">{fmtDateTime(o.created_at)} · {o.payment_method}</small><strong className="num">{peso(o.total)}</strong></div>
-          <div className="order-primary-actions"><Link to={`/orders/${o.id}`} className="btn sm">View order</Link>{o.status !== "Cancelled" && canSendProof(o) && <ProofUpload id={o.id} />}</div>
+          <div className="order-primary-actions"><Link to={`/orders/${o.id}`} className="btn sm">View order</Link>{o.status !== "Cancelled" && canSendProof(o) && <ProofUpload id={o.id} reference={orderRef(o)} />}</div>
         </article>))}
     </>
   );
@@ -108,8 +108,8 @@ export default function MyOrders() {
           hint={tab === "active" ? "Orders you place show up here while they are on their way." : undefined}
           action={tab === "active" ? <Link to="/" className="btn primary">Order now</Link> : undefined} />
       ) : list.map((o) => (
-        <article className="card order-card" aria-label={`Order ${o.id}`} key={o.id}>
-          <header className="order-card-header"><strong>Order #{o.id}</strong><StatusBadge status={o.status} /></header>
+        <article className="card order-card" aria-label={`Order ${orderRef(o)}`} key={o.id}>
+          <header className="order-card-header"><strong>Order {orderRef(o)}</strong><StatusBadge status={o.status} /></header>
           <div className="order-meta muted"><span>{fmtDateTime(o.created_at)}</span><span>{o.mode === "pickup" ? "Pickup" : "Delivery"} · {o.payment_method}</span></div>
           {o.status === "Cancelled" ? <p className="err">Cancelled: {o.cancel_reason}</p> : isOpen(o.status) && <div className="order-progress"><OrderSteps order={o} compact /></div>}
           <div className="order-summary">
@@ -118,11 +118,11 @@ export default function MyOrders() {
           </div>
           {o.status !== "Cancelled" && <div className="order-payment"><PayTag o={o} />{canSendProof(o) && <small className="muted">Upload proof after paying.</small>}{o.payment_status === "proof_sent" && <small className="muted">We're checking your payment.</small>}</div>}
           <div className="order-primary-actions">
-            <Link to={`/orders/${o.id}`} className={`btn sm${isOpen(o.status) ? " primary" : ""}`} aria-label={`${isOpen(o.status) ? "Track" : "View"} order ${o.id}`}>{isOpen(o.status) && <Truck size={16} aria-hidden="true" />}{isOpen(o.status) ? "Track order" : "View details"}</Link>
-            {canSendProof(o) && <ProofUpload id={o.id} secondary />}
+            <Link to={`/orders/${o.id}`} className={`btn sm${isOpen(o.status) ? " primary" : ""}`} aria-label={`${isOpen(o.status) ? "Track" : "View"} order ${orderRef(o)}`}>{isOpen(o.status) && <Truck size={16} aria-hidden="true" />}{isOpen(o.status) ? "Track order" : "View details"}</Link>
+            {canSendProof(o) && <ProofUpload id={o.id} reference={orderRef(o)} secondary />}
           </div>
           <div className="order-secondary-actions">
-            <button type="button" className="btn ghost sm" onClick={() => void print(o.id)} disabled={printingId !== null} aria-busy={printingId === o.id || undefined} aria-label={`Print or save order ${o.id} as PDF`}><Printer size={16} aria-hidden="true" />{printingId === o.id ? "Preparing…" : "Print PDF"}</button>
+            <button type="button" className="btn ghost sm" onClick={() => void print(o.id)} disabled={printingId !== null} aria-busy={printingId === o.id || undefined} aria-label={`Print or save order ${orderRef(o)} as PDF`}><Printer size={16} aria-hidden="true" />{printingId === o.id ? "Preparing…" : "Print PDF"}</button>
             {isOpen(o.status) && <Link to="/support" className="btn ghost sm"><ChatCircleDots size={16} aria-hidden="true" /> Chat</Link>}
             {isOpen(o.status) && <a href="tel:+639000000000" className="btn ghost sm"><Phone size={16} aria-hidden="true" /> Call</a>}
           </div>

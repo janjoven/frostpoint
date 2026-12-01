@@ -1,10 +1,17 @@
 from decimal import Decimal
+from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
 from .. import models
+
+
+def order_reference(order: models.Order) -> str:
+    """Public reference; the database ID remains the internal key."""
+    year = order.created_at.astimezone(ZoneInfo("Asia/Manila")).year
+    return f"FRP-{year}-{order.id:06d}"
 
 DEFAULT_SETTINGS = {
     "free_delivery_threshold": "0",

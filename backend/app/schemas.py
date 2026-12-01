@@ -54,6 +54,7 @@ class AccountOut(ORM):
     email: str
     name: str
     role: str
+    page_access: list[str] | None = None
     phone: str
     address: str
     is_active: bool
@@ -77,6 +78,7 @@ class AccountEdit(AccountUpdate):
     """What an owner or admin may change on someone's account. Self-service uses AccountUpdate (no email)."""
     name: str | None = Field(default=None, min_length=2, max_length=120)
     email: EmailStr | None = None
+    page_access: list[str] | None = None
 
     @field_validator("phone")
     @classmethod
@@ -88,7 +90,14 @@ class TeamMemberIn(BaseModel):
     name: str
     email: EmailStr
     password: str = Field(min_length=8)
+    phone: str = ""
     role: str = "staff"
+    page_access: list[str] | None = None
+
+    @field_validator("phone")
+    @classmethod
+    def _phone(cls, value: str) -> str:
+        return normalize_phone(value) if value else ""
 
 
 class PasswordSet(BaseModel):
