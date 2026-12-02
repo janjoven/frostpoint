@@ -138,7 +138,7 @@ function AMLOverview() {
   const requisitions = useERPRequisitionSummary();
   const records = useERPSectionSummaries();
   return <div className="admin-detail-page aml-page">
-    <div className="page-title"><div><div className="row"><h1>AML Network</h1>{MOCK_MODE && <span className="badge">Mock preview</span>}</div><p className="muted aml-subtext">Payments, purchasing and employee records in one place.</p></div></div>
+    <div className="page-title"><div className="row"><h1>AML Network</h1>{MOCK_MODE && <span className="badge">Mock preview</span>}</div></div>
     {sections.map(({ id, label }) => <section key={id} className="aml-group" aria-labelledby={`aml-group-${id}`}>
       <div className="row spread"><h2 id={`aml-group-${id}`}>{id === "employees" ? "Employee" : label}</h2>{id === "requisitions" && <NewRequisitionButton />}{id === "payments" && <NewPaymentButton />}</div>
       {id === "requisitions" && !MOCK_MODE && requisitions.isError && <ErrorState error={requisitions.error} retry={() => requisitions.refetch()} />}
