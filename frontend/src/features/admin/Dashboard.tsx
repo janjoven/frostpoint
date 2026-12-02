@@ -1,4 +1,4 @@
-import { ArrowClockwise, ArrowDownRight, ArrowUpRight, Bell, CaretRight, CheckCircle, CurrencyCircleDollar, Headset, Package, Plus, Receipt, Truck, Users, WarningCircle, Minus } from "@phosphor-icons/react";
+import { ArrowClockwise, ArrowDownRight, ArrowUpRight, Bell, CaretRight, CurrencyCircleDollar, Headset, Package, Plus, Receipt, Truck, Users, WarningCircle, Minus } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import { ReactNode, useState } from "react";
 import { Link } from "react-router-dom";
@@ -9,6 +9,7 @@ import { canAccess } from "../../lib/adminAccess";
 import { fmtDateTime, orderRef, peso } from "../../lib/format";
 import { useAuth } from "../../store";
 import { Order, OrderDetail, StatusSelect } from "./OrderParts";
+import OrderReminder from "./OrderReminder";
 
 const REFRESH_INTERVAL = 30_000;
 const TIP = { background: "var(--surface-solid)", border: "1px solid var(--border)", borderRadius: 12 };
@@ -50,7 +51,6 @@ export default function Dashboard() {
   const [open, setOpen] = useState<Order | null>(null);
   const [range, setRange] = useState(14);
   const s = stats.data;
-  const pendingCount = s?.orders_pending ?? 0;
 
   if (stats.isError) return <ErrorState error={stats.error} retry={() => stats.refetch()} />;
 
@@ -59,11 +59,10 @@ export default function Dashboard() {
   const statusData = s ? Object.entries(s.by_status as Record<string, number>).filter(([, value]) => value > 0).map(([name, value]) => ({ name, value })) : [];
   const topMax = Math.max(...(s?.top_products.map((p: any) => p.total) ?? [1]), 1);
 
-  const alerts: { icon: ReactNode; text: string; hint: string; to: string; tone: string }[] = [];
-  if (canOrders && s?.placed) alerts.push({ icon: <Receipt size={20} aria-hidden="true" />, text: `${s.placed} order${s.placed > 1 ? "s" : ""} to confirm`, hint: "Review incoming orders", to: "/admin/orders", tone: "blue" });
-  if (canOrders && s?.out_for_delivery) alerts.push({ icon: <Truck size={20} aria-hidden="true" />, text: `${s.out_for_delivery} out for delivery`, hint: "Check delivery progress", to: "/admin/orders", tone: "blue" });
-  if (canAccess(me, "products") && s?.low_stock) alerts.push({ icon: <Package size={20} aria-hidden="true" />, text: `${s.low_stock} low-stock item${s.low_stock > 1 ? "s" : ""}`, hint: "Review inventory levels", to: "/admin/products", tone: "amber" });
-  if (canAccess(me, "support") && s?.unread_support) alerts.push({ icon: <Headset size={20} aria-hidden="true" />, text: `${s.unread_support} unread message${s.unread_support > 1 ? "s" : ""}`, hint: "Reply to your customers", to: "/admin/support", tone: "blue" });
+  const alerts: { icon: ReactNode; label: string; count: number; hint: string; to: string; tone: string }[] = [];
+  if (canOrders) alerts.push({ icon: <Receipt size={20} aria-hidden="true" />, label: `${s?.placed === 1 ? "Order" : "Orders"} to confirm`, count: s?.placed ?? 0, hint: "Review incoming orders", to: "/admin/orders", tone: "blue" });
+  if (canOrders) alerts.push({ icon: <Truck size={20} aria-hidden="true" />, label: "Out for delivery", count: s?.out_for_delivery ?? 0, hint: "Check delivery progress", to: "/admin/orders", tone: "blue" });
+  if (canAccess(me, "support")) alerts.push({ icon: <Headset size={20} aria-hidden="true" />, label: `Unread message${s?.unread_support === 1 ? "" : "s"}`, count: s?.unread_support ?? 0, hint: "Reply to your customers", to: "/admin/support", tone: "blue" });
 
   return (
     <div className="dashboard-page">
@@ -80,9 +79,11 @@ export default function Dashboard() {
         </div>
       </header>
 
-      {(alerts.length > 0 || pendingCount === 0) && (
+      <OrderReminder />
+
+      {alerts.length > 0 && (
         <section className="dashboard-attention" aria-label="Dashboard tasks">
-          {alerts.length ? <div className="dashboard-alerts">{alerts.map((a) => <Link key={a.text} to={a.to} className={`dashboard-alert tone-${a.tone}`} title={a.hint}><span className="dashboard-alert-icon">{a.icon}</span><span className="dashboard-alert-copy"><strong>{a.text}</strong></span><CaretRight size={16} aria-hidden="true" /></Link>)}</div> : s ? <div className="dashboard-caught-up"><CheckCircle size={20} aria-hidden="true" /> All caught up. Nothing needs your attention right now.</div> : <Skeleton h={48} />}
+          <div className="dashboard-alerts">{alerts.map((a) => <Link key={a.to + a.hint} to={a.to} className={`dashboard-alert tone-${a.tone}`} title={a.hint}><span className="dashboard-alert-icon">{a.icon}</span><span className="dashboard-alert-copy"><strong>{a.label}</strong></span><strong className="dashboard-alert-count num">{a.count}</strong><CaretRight size={16} aria-hidden="true" /></Link>)}</div>
         </section>
       )}
 

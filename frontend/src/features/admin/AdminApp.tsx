@@ -116,7 +116,7 @@ export default function AdminApp() {
           <span className="brand"><Logo /><LogoName /></span>
         </header>
         <main id="main" tabIndex={-1} className="main" style={{ outline: "none" }}>
-          <OrderReminder />
+          {loc.pathname.replace(/\/+$/, "") !== "/admin" && <OrderReminder />}
           <Suspense fallback={<div className="stack"><Skeleton h={40} w="40%" /><Skeleton h={120} /><Skeleton h={240} /></div>}>
             <Routes>
               <Route index element={canAccess(user!, "dashboard") ? <Dashboard /> : <Navigate to={adminHome(user!)} replace />} />

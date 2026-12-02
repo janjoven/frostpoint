@@ -516,7 +516,8 @@ body:has(.store-nav) .toasts { bottom: calc(88px + env(safe-area-inset-bottom));
 .dashboard-hero-actions .btn { font-size: 0.875rem; }
 .dashboard-refresh { min-height: 44px; padding-inline: 8px; color: var(--primary); font-size: 0.8125rem; }
 .dashboard-refresh[aria-busy="true"] > svg { animation: spin 1s linear infinite; }
-.admin-order-reminder-slot { container-type: inline-size; margin-bottom: 16px; }
+.admin-order-reminder-slot { container-type: inline-size; }
+.admin-shell .main > .admin-order-reminder-slot { margin-bottom: 16px; }
 .dashboard-order-reminder {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
@@ -554,6 +555,7 @@ body:has(.store-nav) .toasts { bottom: calc(88px + env(safe-area-inset-bottom));
 .dashboard-alert-icon svg { width: 17px; height: 17px; }
 .dashboard-alert-copy { display: grid; gap: 3px; flex: 1; min-width: 0; }
 .dashboard-alert-copy strong { font-size: 0.8125rem; font-weight: 500; overflow-wrap: anywhere; }
+.dashboard-alert-count { flex: none; font-size: 0.875rem; }
 .dashboard-alert > svg { flex: none; color: var(--muted); }
 .dashboard-caught-up { display: flex; align-items: center; gap: 10px; padding: 14px; border-radius: 12px; background: var(--primary-soft); color: var(--primary); font-size: 0.875rem; }
 .dashboard-kpis { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
@@ -618,6 +620,7 @@ body:has(.store-nav) .toasts { bottom: calc(88px + env(safe-area-inset-bottom));
 @container (min-width: 680px) {
   .dashboard-order-reminder { grid-template-columns: auto minmax(0, 1fr) auto; }
   .dashboard-order-reminder .btn { grid-column: 3; }
+  .dashboard-alerts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .dashboard-orders-table { display: block; }
   .dashboard-orders-mobile { display: none; }
   .dashboard-secondary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -629,7 +632,7 @@ body:has(.store-nav) .toasts { bottom: calc(88px + env(safe-area-inset-bottom));
   .dashboard-status-plot .donut-center .num { font-size: 1.75rem; }
 }
 @container (min-width: 1100px) {
-  .dashboard-alerts { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .dashboard-alerts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .dashboard-kpis { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 }
 /* Maps */

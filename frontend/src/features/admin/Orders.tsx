@@ -46,7 +46,7 @@ export default function Orders() {
   return (
     <div className="admin-orders-page">
       <header className="admin-orders-heading">
-        <div><h1>Orders</h1><p className="muted">Review purchases, manage deliveries, and update progress.</p></div>
+        <h1>Orders</h1>
         <div className="row">
         <button type="button" className="btn admin-orders-refresh" onClick={() => void q.refetch()} disabled={q.isFetching} aria-busy={q.isFetching}><ArrowClockwise size={17} aria-hidden="true" /> Refresh</button>
         <button type="button" className="btn primary" onClick={() => setMaking(true)}><Plus size={18} aria-hidden="true" /> Make an Order</button>
